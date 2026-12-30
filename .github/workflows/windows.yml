@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   package:
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 25
     env:
       PYTHONUTF8: "1"
@@ -61,6 +61,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum --check SHA256SUMS.txt
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists. Leaving published assets untouched."
+            exit 0
+          fi
           gh release create "$GITHUB_REF_NAME" TBH_Auto.exe SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "TBH Auto $GITHUB_REF_NAME" \
             --notes "Windows x64 · Tải TBH_Auto.exe ở Assets. [Hướng dẫn và giới hạn](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md) · [Thay đổi](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md)"
