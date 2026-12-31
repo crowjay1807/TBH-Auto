@@ -9,9 +9,9 @@ Nhấn **Ẩn vào khay** hoặc thu nhỏ cửa sổ để giữ Auto chạy n�
 
 ## Nhánh thử nghiệm 1.1.1
 
-- **Build** kiểm tra thời gian của save mới nhất khi mở tab. Hiện chỉ tra cứu thông tin nền của 6 nhân vật, kỹ năng và rune. Chưa đọc được đội hình trong ES3 nhị phân. Không gửi dữ liệu cá nhân tới wiki.
+- **Build** kiểm tra thời gian của save mới nhất khi mở tab. Hiển thị kỹ năng của 6 nhân vật và 197 rune bằng lưới icon. Rê chuột hoặc bấm một ô để xem tên và cấp tối đa. Chưa đọc được đội hình trong ES3 nhị phân. Không gửi dữ liệu cá nhân tới wiki.
 - **Farming Optimizer** dùng mốc Thường 1-1 và màn cao nhất đã vượt qua ổn định. Nhập số giây hoặc mm:ss. Nhấp đúp một màn để thêm hay bỏ mốc. Các mốc đo có màu xanh. Kết quả mỗi giờ là dự báo, chưa tính các hiệu ứng riêng từ trang bị và pet.
-- **Drop Finder** lọc tên tiếng Việt không dấu, tiếng Anh hoặc mã vật phẩm. Chọn nguyên liệu để tra cứu nguồn có thể rơi. Bảng không dự đoán xác suất cụ thể hoặc kiểm tra điều kiện DLC.
+- **Drop Finder** lọc tên tiếng Việt không dấu, tiếng Anh hoặc mã vật phẩm. Chọn nguyên liệu để tra cứu nguồn có thể rơi. Chọn Cơ bản, Hunter, Slayer hoặc Cả hai theo DLC nhân vật của bạn. Tỷ lệ mỗi lượt rơi = xác suất rơi rương × xác suất mở ra nguyên liệu theo [Drop Finder](https://taskbarhero.wiki/tools/drops). Tách riêng quái và boss, không cộng gộp cả vòng. Bấm tiêu đề Màn hoặc Tỷ lệ để sắp xếp. Dấu — là chưa có tỷ lệ từ wiki.
 - Dữ liệu từ [Farming Optimizer](https://taskbarhero.wiki/tools/farming), [Materials](https://taskbarhero.wiki/materials) và [Database](https://taskbarhero.wiki/database). Mở lần đầu cần kết nối mạng. Dữ liệu wiki được lưu ở %LOCALAPPDATA%/TBH_Auto/wiki, tách riêng khỏi cấu hình và save.
 
 ## Cài đặt

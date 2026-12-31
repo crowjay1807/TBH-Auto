@@ -44,6 +44,18 @@ class WikiTests(unittest.TestCase):
             self.assertIn(a.name,w.latest_save())
             self.assertEqual(a.read_bytes(),b"test")
 
+    def test_drop_rates(self):
+        stage=dict(diff="NORMAL",act=1,no=8,rate=400)
+        entries=[dict(via="boss",pct=dict(base=1.0663,both=.8919),stages=[stage]),
+                 dict(via="monster",pct=.5,stages=[dict(stage,rate=30)])]
+        rates=w.drop_rates(entries,"base")
+        key=("Thường 1-8","Rương boss")
+        self.assertAlmostEqual(rates[key][2],.42652)
+        self.assertAlmostEqual(rates["Thường 1-8","Rương quái"][2],.015)
+        self.assertAlmostEqual(w.drop_rates(entries,"both")[key][2],.35676)
+        self.assertNotIn(key,w.drop_rates(entries,"hunter"))
+        self.assertFalse(w.drop_rates([dict(via="boss",pct=None,stages=[stage])],"base"))
+
     def test_materials(self):
         tables={"grades":[{"GRADE":"COMMON"},{"GRADE":"RARE"}],
                 "t/materials":[{"MATERIALTYPE":"CRAFTING","ItemKey":i} for i in (10,11)],

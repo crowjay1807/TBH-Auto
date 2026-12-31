@@ -141,28 +141,110 @@ class Companion:
         if i==3:
             self.request(i,lambda:(w.materials(),w.sources()),self.drops)
 
+    def load_icons(self,paths,display):
+        def download(path):
+            if self.app.is_closing:
+                return
+            try:
+                data=w.icon(path)
+                if data:
+                    self.events.put((display,(path,data)))
+            except (OSError,ValueError):
+                pass
+        def icons():
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                list(pool.map(download,dict.fromkeys(paths)))
+        threading.Thread(target=icons,daemon=True).start()
+
     def build(self,result):
         heroes,runes=result
         page=self.pages[1]
         self.notes[1].configure(text=self.save_status)
         row=self.row(page)
         choice=self.field(row,"Tra cứu wiki",14,next(iter(heroes)),[*heroes,"Rune"],lambda:show())
-        query=self.field(row,"Tìm",18,change=lambda:show())
+        query=self.field(row,"Tìm",16,change=lambda:show())
+        self.action(row,"Rune",lambda:choice.set("Rune"))
         stats=self.label(page,"")
-        stats.pack(fill="x",pady=(0,6))
-        tree=self.tree(page,[("Loại",105),("Kỹ năng / Rune",300),("Cấp tối đa",95)])
-        def show():
+        stats.pack(fill="x",pady=(0,5))
+        detail=self.label(page,"",MINT)
+        detail.pack(side="bottom",fill="x",pady=(4,0))
+        canvas=tk.Canvas(page,bg=CARD,bd=0,highlightthickness=0,height=120)
+        scroll=ttk.Scrollbar(page,orient="vertical",command=canvas.yview)
+        canvas.configure(yscrollcommand=scroll.set,yscrollincrement=18)
+        scroll.pack(side="right",fill="y")
+        canvas.pack(fill="both",expand=True)
+        canvas.bind("<MouseWheel>",lambda e:canvas.yview_scroll(-int(e.delta/40),"units"))
+        originals={}
+        visible=defaultdict(list)
+        lookup={}
+        colors={"Chủ động":"#65c7ff","Bị động":"#ad9cff","Rune":"#e8bb62"}
+        def scaled(img):
+            width=max(img.width(),img.height())
+            target=max(32,round(34*self.app.applied_scale))
+            return img.zoom(max(1,target//width)) if width<=target else img.subsample(math.ceil(width/target))
+        def draw(event=None):
+            if event:
+                for path,img in originals.items():
+                    self.photos[path]=scaled(img)
+            canvas.delete("all")
+            visible.clear()
+            lookup.clear()
             rows=runes
             if choice.get() in heroes:
                 hero,rows=heroes[choice.get()]
                 stats.configure(text=f'{hero["ClassType"]}   •   HP {hero["MaxHp"]}   •   ATK {hero["AttackDamage"]}   •   {hero["MainWeaponGearType"]} / {hero["SubWeaponGearType"]}')
             else:
-                stats.configure(text=f"{len(runes)} rune trong danh mục wiki")
-            tree.delete(*tree.get_children())
-            for r in rows:
-                if w.plain(query.get()) in w.plain(r[1]):
-                    tree.insert("","end",values=r)
+                stats.configure(text="Danh mục wiki   •   Các nút cùng hiệu ứng có thể dùng chung biểu tượng")
+            term=w.plain(query.get().strip())
+            size=max(43,round(48*self.app.applied_scale))
+            columns=max(1,canvas.winfo_width()//size)
+            y=0
+            for kind,color in colors.items():
+                group=[r for r in rows if r[0]==kind and term in w.plain(r[1])]
+                if not group:
+                    continue
+                canvas.create_text(1,y,anchor="nw",text=f"{kind}  ·  {len(group)}",fill=color,font=self.app.f_bold)
+                y+=self.app.f_bold.metrics("linespace")+4
+                for n,(_,name,cap,path) in enumerate(group):
+                    x=2+n%columns*size
+                    top=y+n//columns*size
+                    tag=f"cell{len(lookup)}"
+                    lookup[tag]=f"{name}   •   {kind}   •   Cấp tối đa {cap}"
+                    canvas.create_rectangle(x,top,x+size-6,top+size-6,outline=color,fill=BG,tags=tag)
+                    cx,cy=x+(size-6)//2,top+(size-6)//2
+                    if path in self.photos:
+                        canvas.create_image(cx,cy,image=self.photos[path],tags=tag)
+                    else:
+                        placeholder=canvas.create_text(cx,cy,text="◇",fill=color,tags=tag)
+                        visible[path].append((placeholder,cx,cy,tag))
+                y+=math.ceil(len(group)/columns)*size+3
+            canvas.configure(scrollregion=(0,0,canvas.winfo_width(),max(y,canvas.winfo_height())))
+            detail.configure(text="Trỏ hoặc bấm vào biểu tượng để xem tên và cấp tối đa." if lookup else "Không có kết quả.")
+        def show():
+            canvas.yview_moveto(0)
+            draw()
+        def describe(event):
+            for tag in canvas.gettags("current"):
+                if tag in lookup:
+                    detail.configure(text=lookup[tag])
+        canvas.bind("<Motion>",describe)
+        canvas.bind("<Button-1>",describe)
+        canvas.bind("<Configure>",draw)
+        def display(pair):
+            path,data=pair
+            try:
+                img=tk.PhotoImage(data=data,format="png")
+            except tk.TclError:
+                return
+            originals[path]=img
+            photo=scaled(img)
+            self.photos[path]=photo
+            for placeholder,cx,cy,tag in visible.pop(path,[]):
+                canvas.delete(placeholder)
+                canvas.create_image(cx,cy,image=photo,tags=tag)
         show()
+        paths=[r[-1] for _,rows in heroes.values() for r in rows]+[r[-1] for r in runes]
+        self.load_icons(paths,display)
 
     def farming(self,stages):
         page=self.pages[2]
@@ -260,36 +342,95 @@ class Companion:
         items,sources=result
         page=self.pages[3]
         row=self.row(page)
-        query=self.field(row,"Tìm nguyên liệu",18,change=lambda:refresh())
+        query=self.field(row,"Tìm",14,change=lambda:refresh())
         kind=self.field(row,"Loại",12,"Tất cả",["Tất cả",*w.KINDS.values()],lambda:refresh())
         grade=self.field(row,"Bậc",11,"Tất cả",["Tất cả",*dict.fromkeys(r["grade"] for r in items)],lambda:refresh())
+        variant=self.field(row,"",9,"Cơ bản",list(w.VARIANTS),lambda:selection())
+        info=self.label(page,"")
+        info.pack(side="bottom",fill="x",pady=(4,0))
         pane=tk.Frame(page,bg=CARD)
         pane.pack(fill="both",expand=True)
         left=tk.Frame(pane,bg=CARD)
-        left.place(relwidth=.60,relheight=1)
+        left.place(relwidth=.53,relheight=1)
         right=tk.Frame(pane,bg=CARD)
-        right.place(relx=.61,relwidth=.39,relheight=1)
-        tree=self.tree(left,[("Nguyên liệu",150),("Loại",76),("Bậc",85)],True)
-        where=self.tree(right,[("Màn",111),("Nguồn",99)])
+        right.place(relx=.54,relwidth=.46,relheight=1)
+        tree=self.tree(left,[("Nguyên liệu",126),("Loại",68),("Bậc",90)],True)
+        where=self.tree(right,[("Màn",115),("Nguồn",61),("Tỷ lệ ↓",91)])
         index={str(i["id"]):i for i in items}
+        cache={}
+        pending=set()
+        details={}
+        by_rate=True
+
+        def describe(*_):
+            if where.selection():
+                info.configure(text=details.get(where.selection()[0],""))
+        where.bind("<<TreeviewSelect>>",describe)
+
+        def loaded(pair):
+            iid,entries=pair
+            pending.discard(iid)
+            cache[iid]=entries
+            if tree.selection()==(iid,):
+                selection()
+
+        def load(iid):
+            try:
+                result=w.source_table(iid)
+            except (OSError,ValueError):
+                result=None
+            self.events.put((loaded,(iid,result)))
+
         def selection(*args):
             where.delete(*where.get_children())
+            details.clear()
+            info.configure(text="")
             if not tree.selection():
                 return
-            item=index[tree.selection()[0]]
-            matches=defaultdict(set)
-            for label,source in sorted(sources[item["id"]],key=lambda p:(
-                    next((i for i,m in enumerate(w.MODES.values()) if p[0].startswith(m)),4),
-                    tuple(map(int,re.findall(r"\d+",p[0]))))):
-                matches[label].add(source)
-            for label,kinds in matches.items():
-                if label=="Tổng hợp":
-                    text="Bậc "+", ".join(sorted(k.split()[-1] for k in kinds))
-                else:
-                    text="Quái + boss" if kinds=={"Rương quái","Rương boss"} else ", ".join(sorted(kinds))
-                where.insert("","end",values=(label,text))
-            count=f"{len(matches)} nguồn" if matches else "Chưa có nguồn trong bảng wiki"
+            iid=tree.selection()[0]
+            item=index[iid]
+            if iid not in cache and iid not in pending:
+                pending.add(iid)
+                threading.Thread(target=load,args=(iid,),daemon=True).start()
+            rates=w.drop_rates(cache.get(iid) or [],w.VARIANTS[variant.get()])
+            def order(pair):
+                label,source=pair
+                rate=rates.get(pair,(0,0,-1))[2]
+                return (-rate if by_rate else 0,
+                        next((i for i,m in enumerate(w.MODES.values()) if label.startswith(m)),4),
+                        tuple(map(int,re.findall(r"\d+",label))),source)
+            pairs=sources[item["id"]]|set(rates)
+            for pair in sorted(pairs,key=order):
+                label,source=pair
+                via={"Rương quái":"Quái","Rương boss":"Boss","Đá linh hồn":"Đá"}.get(source,source)
+                text="…" if iid in pending else "—"
+                explanation="Wiki chưa có tỷ lệ cho nguồn này."
+                if pair in rates:
+                    box,inside,total=rates[pair]
+                    text=f"{total:.5f}".rstrip("0").rstrip(".")+"%" if total>=.00001 or not total else "<0.00001%"
+                    explanation=f"{label} · {via}   |   Rơi rương {box:g}%  ×  Trong rương {inside:g}%  =  {text} mỗi lượt rơi"
+                key=where.insert("","end",values=(label,via,text))
+                details[key]=explanation
+            count=f"{len(pairs)} nguồn" if pairs else "Chưa có nguồn trong bảng wiki"
             self.notes[3].configure(text=f'{len(tree.get_children())}/{len(items)}  •  {w.vi(item["name"])}  •  {count}')
+            if iid in pending:
+                info.configure(text="Đang lấy tỷ lệ từ wiki…")
+            elif cache.get(iid) is None:
+                info.configure(text="Không tải được tỷ lệ. Chọn lại nguyên liệu để thử lại.")
+                cache.pop(iid,None)
+            elif rates:
+                where.selection_set(where.get_children()[0])
+                describe()
+            else:
+                info.configure(text="Chưa có tỷ lệ rơi theo màn trên wiki.")
+        def sort(rate):
+            nonlocal by_rate
+            by_rate=rate
+            where.heading("0",text="Màn" if rate else "Màn ↑")
+            where.heading("2",text="Tỷ lệ ↓" if rate else "Tỷ lệ")
+            selection()
+        where.heading("0",command=lambda:sort(False))
+        where.heading("2",command=lambda:sort(True))
         def refresh():
             tree.delete(*tree.get_children())
             term=w.plain(query.get().strip())
@@ -308,6 +449,7 @@ class Companion:
             else:
                 self.notes[3].configure(text="Không có nguyên liệu khớp bộ lọc.")
                 where.delete(*where.get_children())
+                info.configure(text="")
         tree.bind("<<TreeviewSelect>>",selection)
         refresh()
         def display(pair):
@@ -321,16 +463,4 @@ class Companion:
             for iid,item in index.items():
                 if item["icon"]==path and tree.exists(iid):
                     tree.item(iid,image=self.photos[path])
-        def download(path):
-            if self.app.is_closing:
-                return
-            try:
-                data=w.icon(path)
-                if data:
-                    self.events.put((display,(path,data)))
-            except (OSError,ValueError):
-                pass
-        def icons():
-            with ThreadPoolExecutor(max_workers=4) as pool:
-                list(pool.map(download,dict.fromkeys(i["icon"] for i in items)))
-        threading.Thread(target=icons,daemon=True).start()
+        self.load_icons([i["icon"] for i in items],display)

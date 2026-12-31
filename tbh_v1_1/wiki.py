@@ -59,7 +59,7 @@ def table(name):
 
 
 def icon(path):
-    if not re.fullmatch(r"/game/items/materials/[\w-]+\.png",path or ""):
+    if not re.fullmatch(r"/game/(?:items/materials|skills|runes)/[\w-]+\.png",path or ""):
         return None
     def load():
         data=fetch(path)
@@ -193,6 +193,41 @@ def latest_save():
     return f"{file.name}  ·  {date}  ·  Chưa đọc được đội hình từ ES3."
 
 
+VARIANTS = {"Cơ bản":"base","Hunter":"hunter","Slayer":"slayer","Cả hai":"both"}
+PASSIVE_ICONS = {
+    "ElementalDodgeChance":"DodgeChance", "IncreaseAreaOfEffectDamage":"AreaOfEffectDamage",
+    "IncreaseProjectileDamage":"ProjectileDamage", "SkillDurationIncrease":"Duration",
+    "SkillHealIncrease":"SkillHealAmount",
+}
+
+
+def source_table(item_id):
+    if not table("sources/_index").get(str(item_id)):
+        return []
+    return table(f"sources/{int(item_id)}")
+
+
+def drop_rates(entries,variant):
+    """Key by map and chest type. Percentages are per roll, not per clear."""
+    result={}
+    for entry in entries:
+        source={"boss":"Rương boss","monster":"Rương quái"}.get(entry.get("via"))
+        if not source:
+            continue
+        chance=entry.get("pct")
+        if isinstance(chance,dict):
+            chance=chance.get(variant)
+        if not isinstance(chance,(float,int)) or not 0<=chance<=100:
+            continue
+        for stage in entry.get("stages",[]):
+            rate=stage.get("rate")
+            if not isinstance(rate,(float,int)) or not 0<=rate<=1000:
+                continue
+            label=f'{MODES[stage["diff"]]} {stage["act"]}-{stage["no"]}'
+            result[label,source]=(rate/10,chance,rate*chance/1000)
+    return result
+
+
 def builds():
     heroes=table("heroes")
     skills={s["SkillKey"]:s for s in table("skills")}
@@ -204,8 +239,12 @@ def builds():
         for attr in h["attributes"]:
             if "activeSkill" in attr:
                 sk=skills[attr["activeSkill"]["key"]]
-                rows.append(("Chủ động",vi(sk["SkillNameKey_i18n"]),attr["maxLevel"]))
+                rows.append(("Chủ động",vi(sk["SkillNameKey_i18n"]),attr["maxLevel"],
+                             sk.get("icon") or f'/game/skills/Skill_{sk["SkillKey"]}.png'))
             elif attr["key"] in passives:
-                rows.append(("Bị động",vi(passives[attr["key"]]["SkillNameKey_i18n"]),attr["maxLevel"]))
+                sk=passives[attr["key"]]
+                stat=sk["STATTYPE"]
+                path=sk.get("icon") or f'/game/skills/Passive_{PASSIVE_ICONS.get(stat,stat)}.png'
+                rows.append(("Bị động",vi(sk["SkillNameKey_i18n"]),attr["maxLevel"],path))
         info[vi(h["HeroNameKey_i18n"])]=(h,rows)
-    return info,[("Rune",vi(r["NameKey_i18n"]),r["MaxLevel"]) for r in runes]
+    return info,[("Rune",vi(r["NameKey_i18n"]),r["MaxLevel"],r["icon"]) for r in runes]
