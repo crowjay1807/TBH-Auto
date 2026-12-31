@@ -5,7 +5,6 @@ import numpy as np
 
 from .constants import (
     CREST_REF_DELTAS,
-    HERO_DOCK_OFFSETS,
     PANEL_CLOSE_X_OFFSET,
 )
 
@@ -140,40 +139,35 @@ class PanelManager:
                 )
         return True
 
-    def ensure_hero_bag_tab(self, img, hero_pt, scale: float = 1.0):
-        hx, hy = hero_pt
-        tx = hx - self.eng._s(108, scale)
-        ty = hy + self.eng._s(344, scale)
-        hw, hh = max(10, self.eng._s(26, scale)), max(5, self.eng._s(9, scale))
-        h, w = img.shape[:2]
-        x1, y1 = max(0, tx - hw), max(0, ty - hh)
-        x2, y2 = min(w, tx + hw), min(h, ty + hh)
-        box = img[y1:y2, x1:x2]
-        if box.size > 0:
-            hsv = cv2.cvtColor(box, cv2.COLOR_BGR2HSV)
-            orange_px = np.count_nonzero(
-                (hsv[:, :, 0] >= 8) & (hsv[:, :, 0] <= 26) & (hsv[:, :, 1] >= 115) & (hsv[:, :, 2] >= 130)
-            )
-            if float(orange_px) / max(1, box.shape[0] * box.shape[1]) >= 0.20:
-                return img
-        if self.eng.click(img, hx - self.eng._s(118, scale), ty, post_wait=0.14, fast=True, park_away=True):
-            nimg = self.eng.capture()
-            if nimg is not None:
-                return nimg
+    def bag_sort_button(self, img, hero_pt, scale=1.0):
+        x,y=hero_pt
+        reg=(x-self.eng._s(100,scale),y+self.eng._s(300,scale),
+             x-self.eng._s(30,scale),y+self.eng._s(366,scale))
+        ok,pt,_=self.eng.find_tpl(img,"tab_backpack_sort",scale,reg,.78)
+        return pt if ok else None
+
+    def sort_visible(self, img, scale=1.0):
+        """Never open another panel just to sort. Reacquire anchors after each click."""
+        if img is None or self.eng.stop_event.is_set():
+            return img
+        panels=self.detect_panels(img,scale)
+        if panels["stash"][0]:
+            img=self.eng.stash.sort_current_stash(img,panels["stash"][1],scale)
+            if img is None or self.eng.stop_event.is_set():
+                return None
+            panels=self.detect_panels(img,scale)
+        if panels["hero"][0]:
+            pt=self.bag_sort_button(img,panels["hero"][1],scale)
+            if pt and self.eng.click(img,*pt,post_wait=.15,fast=True,park_away=True):
+                return self.eng.capture()
         return img
 
     def ensure_hero_visible(self, img, scale: float = 1.0):
         p = self.detect_panels(img, scale)
         if p["hero"][0]:
-            img = self.ensure_hero_bag_tab(img, p["hero"][1], scale)
-            return img, self.detect_panels(img, scale)
-
+            return img, p
         for _try in range(2):
             click_pt = self.find_taskbar_toggle_btn(img, scale, want_show=True)
-            if click_pt is None:
-                hide_pt = self.find_taskbar_toggle_btn(img, scale, want_show=False)
-                if hide_pt is not None:
-                    click_pt = (hide_pt[0] - self.eng._s(18, scale), hide_pt[1] - self.eng._s(8, scale))
             if click_pt is None:
                 break
             if not self.eng.click(img, click_pt[0], click_pt[1], post_wait=0.16, fast=True):
@@ -183,7 +177,6 @@ class PanelManager:
                 img = nimg
                 p = self.detect_panels(img, scale)
                 if p["hero"][0]:
-                    img = self.ensure_hero_bag_tab(img, p["hero"][1], scale)
                     return img, self.detect_panels(img, scale)
         return img, p
 
@@ -213,8 +206,7 @@ class PanelManager:
             )
             ok, pt, _ = self.eng.find_tpl(img, tpl_map[target], scale, reg, 0.74)
             if not ok or pt is None:
-                dx, dy = HERO_DOCK_OFFSETS[target]
-                pt = (hx + self.eng._s(dx, scale), hy + self.eng._s(dy, scale))
+                break
             if not self.eng.click(img, pt[0], pt[1], post_wait=0.16, fast=True, park_away=True):
                 break
             nimg = self.eng.capture()

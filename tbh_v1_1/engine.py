@@ -66,6 +66,7 @@ class AutoEngineV11:
         self.boxes_blue_count = 0
         self.boxes_brown_count = 0
         self.chests_since_stash_check = 0
+        self.stash_requested = False
         self.stash_runs_count = 0
         self.craft_merges_equip = 0
         self.craft_merges_mat = 0
@@ -385,6 +386,7 @@ class AutoEngineV11:
         self.is_busy_action = False
         self.busy_label = ""
         self.chests_since_stash_check = 0
+        self.stash_requested = False
         self.next_craft_at = time.time() + self.get_craft_interval()
         self.stop_event.clear()
         self.log("Bắt đầu chạy Auto.")
@@ -430,7 +432,7 @@ class AutoEngineV11:
 
     def trigger_stash_now(self):
         if self.is_running():
-            self.chests_since_stash_check = 9999
+            self.stash_requested = True
             self.log("Đã xếp lịch Cất & Phân loại Kho ngay!")
             return
 
@@ -507,11 +509,7 @@ class AutoEngineV11:
                         break
                     continue
 
-            if first_frame:
-                first_frame = False
-                if self.cfg.get("auto_hide_game_ui", True):
-                    self.panels.hide_game_ui()
-                    continue
+            first_frame = False
             if img is not None and now - last_panel_t >= PANEL_CACHE_SECONDS:
                 cached_panels = self.panels.detect_panels(img, 1.0)
                 last_panel_t = now
@@ -527,40 +525,62 @@ class AutoEngineV11:
                 if claimed_now:
                     last_box_t = time.time()
 
-            # 3. Backpack Full Check
-            if self.cfg.get("auto_stash_enabled", True) and now >= stash_blocked_until and (now - last_stash_t) >= STASH_CHECK_COOLDOWN:
-                chest_trig = max(5, int(self.cfg.get("hidden_ui_stash_chest_threshold", 14) or 14))
-                if cached_panels["hero"][0] and img is not None:
-                    b_blanks, _, b_uncs = self.scan_grid(img, cached_panels["hero"][1], HERO_BAG_GRID_OFFSET, 3, 7, 1.0)
-                    if b_blanks == 0 and b_uncs == 0:
-                        last_stash_t = time.time()
-                        self.is_busy_action = True
-                        self.busy_label = "Túi đầy -> Cất kho..."
-                        ok = self.stash.stash_backpack(img=img, allow_craft=True)
-                        if self.cfg.get("auto_hide_game_ui", True):
-                            self.panels.hide_game_ui()
-                        self.is_busy_action = False
-                        self.busy_label = ""
-                        last_panel_t = 0.0
+            # Never act on a pre-click frame or treat the team tab as 21 occupied slots.
+            auto_stash = self.cfg.get("auto_stash_enabled", True)
+            threshold = max(3, int(self.cfg.get("hidden_ui_stash_chest_threshold",14) or 14))
+            due = auto_stash and now >= stash_blocked_until and now-last_stash_t >= STASH_CHECK_COOLDOWN
+            craft = self.next_craft_at==0 or (self.cfg.get("auto_craft_periodic",True) and now>=self.next_craft_at)
+            reason = ""
+            if self.stash_requested:
+                self.stash_requested = False
+                reason = "Cất kho theo yêu cầu"
+            elif due and self.chests_since_stash_check>=threshold:
+                reason = f"Kiểm tra túi sau {self.chests_since_stash_check} rương"
+            elif due and img is not None and cached_panels["hero"][0] and not claimed_now:
+                hero=cached_panels["hero"][1]
+                if self.panels.bag_sort_button(img,hero):
+                    last_stash_t=now
+                    if self.scan_grid(img,hero,HERO_BAG_GRID_OFFSET,3,7)==(0,21,0):
+                        reason="Túi đầy"
+            if reason or craft:
+                current=self.capture()
+                if current is None:
+                    if not self.sleep(.15):
+                        break
+                    continue
+                panels=self.panels.detect_panels(current)
+                hero=panels["hero"][1]
+                if reason=="Túi đầy" and (not hero or not self.panels.bag_sort_button(current,hero)
+                                         or self.scan_grid(current,hero,HERO_BAG_GRID_OFFSET,3,7)!=(0,21,0)):
+                    last_panel_t=0.0
+                    continue
+                if panels["portal"][0] or (hero and not self.panels.bag_sort_button(current,hero)):
+                    if reason:
+                        last_stash_t=now
+                    if craft:
+                        self.next_craft_at=now+5
+                    if not self.sleep(.12):
+                        break
+                    continue
+                if reason:
+                    last_stash_t=now
+                    self.chests_since_stash_check=0
+                    self.is_busy_action=True
+                    self.busy_label=reason
+                    self.log(reason)
+                    try:
+                        ok=self.stash.stash_backpack(img=current,allow_craft=auto_stash)
                         if not ok:
-                            stash_blocked_until = time.time() + 15.0
-                elif not cached_panels["hero"][0] and self.chests_since_stash_check >= chest_trig:
-                    last_stash_t = time.time()
-                    self.is_busy_action = True
-                    self.busy_label = "Mở UI kiểm tra túi..."
-                    ok = self.stash.stash_backpack(allow_craft=True)
-                    if self.cfg.get("auto_hide_game_ui", True):
-                        self.panels.hide_game_ui()
-                    self.is_busy_action = False
-                    self.busy_label = ""
-                    last_panel_t = 0.0
-                    if not ok:
-                        stash_blocked_until = time.time() + 15.0
-
-            # 4. Periodic Continuous Auto Synthesis
-            if self.next_craft_at == 0 or (self.cfg.get("auto_craft_periodic", True) and time.time() >= self.next_craft_at):
-                self.crafter.execute_craft_cycle()
-                last_panel_t = 0.0
+                            stash_blocked_until=time.time()+15
+                        if self.cfg.get("auto_hide_game_ui",True):
+                            self.panels.hide_game_ui()
+                    finally:
+                        self.is_busy_action=False
+                        self.busy_label=""
+                elif craft:
+                    self.log("Ghép ngay" if self.next_craft_at==0 else "Đến chu kỳ tổng hợp")
+                    self.crafter.execute_craft_cycle()
+                last_panel_t=0.0
 
             if claimed_now:
                 if not self.sleep(0.01):

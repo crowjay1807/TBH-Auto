@@ -98,7 +98,8 @@ class StashSorter:
         )
         ok_s, s_pt, _ = self.eng.find_tpl(img, "stash_sort", scale, sort_reg, 0.75)
         if not ok_s or s_pt is None:
-            s_pt = (sx + self.eng._s(127, scale), sy + self.eng._s(397, scale))
+            self.eng.log("Không thấy nút sắp xếp kho.")
+            return img
         if self.eng.click(img, s_pt[0], s_pt[1], post_wait=0.14, fast=True, park_away=True):
             nimg = self.eng.capture()
             if nimg is not None:
@@ -155,6 +156,9 @@ class StashSorter:
         if not p["stash"][0] or not p["hero"][0]:
             return False
 
+        if not self.eng.panels.bag_sort_button(img,p["hero"][1],scale):
+            self.eng.log("Chưa thấy tab Túi đồ. Bỏ qua cất kho.")
+            return False
         self.eng.chests_since_stash_check = 0
         img, p = self.eng.panels.close_cube_if_open(img, scale)
         if p["cube"][0] or not p["stash"][0] or not p["hero"][0]:
@@ -204,7 +208,7 @@ class StashSorter:
                     return False
                 self.eng.click(img, x, y, post_wait=0.09, fast=True, right_button=True, park_away=True)
             self.eng.sleep(0.10)
-            img = self.eng.capture()
+            img = self.eng.panels.sort_visible(self.eng.capture(),scale)
         return False
 
     def _transfer_bag(self, img, scale, allow_craft, tabs, dlc):
@@ -242,7 +246,7 @@ class StashSorter:
             if not self.click_bag_to_stash(img, anchor, scale):
                 return False
             self.eng.stash_runs_count += 1
-            img = self.eng.capture()
+            img = self.eng.panels.sort_visible(self.eng.capture(),scale)
             if img is None:
                 return False
             p = self.eng.panels.detect_panels(img, scale)

@@ -1,6 +1,8 @@
 param([string]$Python = "python", [string]$OutputDir = "dist")
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path -Parent $PSScriptRoot)
+& $Python -m tbh_v1_1.test_calibration
+if ($LASTEXITCODE) { throw 'Calibration and sorting tests failed' }
 & $Python -m tbh_v1_1.test_wiki
 if ($LASTEXITCODE) { throw 'Wiki tests failed' }
 & $Python -m tbh_v1_1.test_routing

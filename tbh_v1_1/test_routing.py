@@ -23,6 +23,7 @@ def check(mode, dlc, blocked=False, cube=False, uncertain=False, single=False):
     e.panels.ensure_panel.return_value = e.panels.close_cube_if_open.return_value = (img,p)
     e.panels.detect_panels.return_value = p
     e.capture.return_value = img
+    e.panels.sort_visible.side_effect = lambda frame,scale: frame
     e.scan_grid.return_value = (1,0,0)
     s = StashSorter(e)
     selected = []
@@ -35,6 +36,8 @@ def check(mode, dlc, blocked=False, cube=False, uncertain=False, single=False):
     mat = [(0,0,(3,4),1,"m")]
     s._scan_bag_materials_and_equips = lambda *_: (uncertain,mat if blocked or not e.click.called else [],[1])
     ok = s.stash_backpack(img,allow_craft=False)
+    if ok:
+        assert e.panels.sort_visible.call_count == (1 if dlc else 2)
     if blocked or cube or uncertain or single:
         assert not ok and not s.click_bag_to_stash.called
         assert 2 not in selected

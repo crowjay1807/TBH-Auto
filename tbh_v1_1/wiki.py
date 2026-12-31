@@ -194,13 +194,6 @@ def latest_save():
 
 
 VARIANTS = {"Cơ bản":"base","Hunter":"hunter","Slayer":"slayer","Cả hai":"both"}
-PASSIVE_ICONS = {
-    "ElementalDodgeChance":"DodgeChance", "IncreaseAreaOfEffectDamage":"AreaOfEffectDamage",
-    "IncreaseProjectileDamage":"ProjectileDamage", "SkillDurationIncrease":"Duration",
-    "SkillHealIncrease":"SkillHealAmount",
-}
-
-
 def source_table(item_id):
     if not table("sources/_index").get(str(item_id)):
         return []
@@ -226,25 +219,3 @@ def drop_rates(entries,variant):
             label=f'{MODES[stage["diff"]]} {stage["act"]}-{stage["no"]}'
             result[label,source]=(rate/10,chance,rate*chance/1000)
     return result
-
-
-def builds():
-    heroes=table("heroes")
-    skills={s["SkillKey"]:s for s in table("skills")}
-    passives={s["PassiveSkillKey"]:s for s in table("passive_skills")}
-    runes=table("runes")
-    info={}
-    for h in heroes:
-        rows=[]
-        for attr in h["attributes"]:
-            if "activeSkill" in attr:
-                sk=skills[attr["activeSkill"]["key"]]
-                rows.append(("Chủ động",vi(sk["SkillNameKey_i18n"]),attr["maxLevel"],
-                             sk.get("icon") or f'/game/skills/Skill_{sk["SkillKey"]}.png'))
-            elif attr["key"] in passives:
-                sk=passives[attr["key"]]
-                stat=sk["STATTYPE"]
-                path=sk.get("icon") or f'/game/skills/Passive_{PASSIVE_ICONS.get(stat,stat)}.png'
-                rows.append(("Bị động",vi(sk["SkillNameKey_i18n"]),attr["maxLevel"],path))
-        info[vi(h["HeroNameKey_i18n"])]=(h,rows)
-    return info,[("Rune",vi(r["NameKey_i18n"]),r["MaxLevel"],r["icon"]) for r in runes]

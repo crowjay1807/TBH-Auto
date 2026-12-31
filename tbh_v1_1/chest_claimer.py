@@ -113,22 +113,25 @@ class ChestClaimer:
                     win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
                     time.sleep(0.010)
 
-                if cur_type == "blue":
-                    self.eng.boxes_blue_count += 1
-                else:
-                    self.eng.boxes_brown_count += 1
-                self.eng.chests_since_stash_check += 1
-
-                if chain >= BOX_MAX_CHAIN_BURSTS - 1 or self.eng.stop_event.is_set() or time.perf_counter()+.075 > deadline:
+                # Count only when the target disappears. Repeated clicks on the
+                # same bubble must not advance the hidden bag threshold.
+                if self.eng.stop_event.is_set():
                     break
-
                 rx1, ry1 = max(0, lx - roi_pad_x), max(0, ly - roi_pad_y)
                 rx2, ry2 = min(w1x, lx + roi_pad_x), min(h1x, ly + roi_pad_y)
                 roi_im = self.eng.capture(sub_rect_1x=(rx1, ry1, rx2, ry2))
                 if roi_im is None:
                     break
                 re_cands = self.match_chests_in_region(roi_im, 1.0, None)
-                if not re_cands:
+                if any(kind==cur_type and abs(rx1+pt[0]-lx)<=12 and abs(ry1+pt[1]-ly)<=12
+                       for _,kind,pt,_,_ in re_cands):
+                    break
+                if cur_type=="blue":
+                    self.eng.boxes_blue_count+=1
+                else:
+                    self.eng.boxes_brown_count+=1
+                self.eng.chests_since_stash_check+=1
+                if not re_cands or chain+1>=BOX_MAX_CHAIN_BURSTS or time.perf_counter()+.075>deadline:
                     break
                 re_cands.sort(key=lambda x: (x[0], -x[3]))
                 _, cur_type, (rcx, rcy), _, _ = re_cands[0]

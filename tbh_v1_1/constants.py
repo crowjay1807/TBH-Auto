@@ -11,7 +11,7 @@ CONFIG_FILE_NAME = "tbh_auto_v1_1_config.json"
 
 SCAN_INTERVAL = 0.025
 BOX_COOLDOWN = 0.015
-BOX_BURST_CLICKS = 3
+BOX_BURST_CLICKS = 1
 BOX_MAX_CHAIN_BURSTS = 3
 PANEL_CACHE_SECONDS = 1.0
 STASH_CHECK_COOLDOWN = 1.2
@@ -117,6 +117,7 @@ TEMPLATE_SPECS = {
     "anchor_storage": "templates/general/anchor_storage.png",
     "anchor_hero": "templates/general/anchor_hero.png",
     "anchor_map": "templates/general/anchor_map.png",
+    "tab_backpack_sort": "templates/craft/tab_backpack_sort.png",
     "stash_sort": "templates/general/stash_sort.png",
     "blank": "templates/general/blank.png",
     "level_dot_white": "templates/general/level_dot_white.png",

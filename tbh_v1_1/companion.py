@@ -4,7 +4,7 @@ import re
 import queue
 import threading
 import tkinter as tk
-from tkinter import ttk, simpledialog
+from tkinter import ttk
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
@@ -127,15 +127,10 @@ class Companion:
             b.configure(bg=SOFT if i==j else BG,fg=MINT if i==j else MUTED)
         self.app._show_page()
         if i==1:
-            try:
-                self.save_status=w.latest_save()
-            except OSError:
-                self.save_status="Không thể mở save. Thử lại khi game ghi xong."
-            self.notes[1].configure(text=self.save_status)
+            self.build()
+            return
         if i in self.ready or i==0:
             return
-        if i==1:
-            self.request(i,w.builds,self.build)
         if i==2:
             self.request(i,lambda:sorted(w.table("farm_stages"),key=w.stage_order),self.farming)
         if i==3:
@@ -156,187 +151,78 @@ class Companion:
                 list(pool.map(download,dict.fromkeys(paths)))
         threading.Thread(target=icons,daemon=True).start()
 
-    def build(self,result):
-        heroes,runes=result
+    def build(self):
         page=self.pages[1]
-        self.notes[1].configure(text=self.save_status)
-        row=self.row(page)
-        choice=self.field(row,"Tra cứu wiki",14,next(iter(heroes)),[*heroes,"Rune"],lambda:show())
-        query=self.field(row,"Tìm",16,change=lambda:show())
-        self.action(row,"Rune",lambda:choice.set("Rune"))
-        stats=self.label(page,"")
-        stats.pack(fill="x",pady=(0,5))
-        detail=self.label(page,"",MINT)
-        detail.pack(side="bottom",fill="x",pady=(4,0))
-        canvas=tk.Canvas(page,bg=CARD,bd=0,highlightthickness=0,height=120)
-        scroll=ttk.Scrollbar(page,orient="vertical",command=canvas.yview)
-        canvas.configure(yscrollcommand=scroll.set,yscrollincrement=18)
-        scroll.pack(side="right",fill="y")
-        canvas.pack(fill="both",expand=True)
-        canvas.bind("<MouseWheel>",lambda e:canvas.yview_scroll(-int(e.delta/40),"units"))
-        originals={}
-        visible=defaultdict(list)
-        lookup={}
-        colors={"Chủ động":"#65c7ff","Bị động":"#ad9cff","Rune":"#e8bb62"}
-        def scaled(img):
-            width=max(img.width(),img.height())
-            target=max(32,round(34*self.app.applied_scale))
-            return img.zoom(max(1,target//width)) if width<=target else img.subsample(math.ceil(width/target))
-        def draw(event=None):
-            if event:
-                for path,img in originals.items():
-                    self.photos[path]=scaled(img)
-            canvas.delete("all")
-            visible.clear()
-            lookup.clear()
-            rows=runes
-            if choice.get() in heroes:
-                hero,rows=heroes[choice.get()]
-                stats.configure(text=f'{hero["ClassType"]}   •   HP {hero["MaxHp"]}   •   ATK {hero["AttackDamage"]}   •   {hero["MainWeaponGearType"]} / {hero["SubWeaponGearType"]}')
-            else:
-                stats.configure(text="Danh mục wiki   •   Các nút cùng hiệu ứng có thể dùng chung biểu tượng")
-            term=w.plain(query.get().strip())
-            size=max(43,round(48*self.app.applied_scale))
-            columns=max(1,canvas.winfo_width()//size)
-            y=0
-            for kind,color in colors.items():
-                group=[r for r in rows if r[0]==kind and term in w.plain(r[1])]
-                if not group:
-                    continue
-                canvas.create_text(1,y,anchor="nw",text=f"{kind}  ·  {len(group)}",fill=color,font=self.app.f_bold)
-                y+=self.app.f_bold.metrics("linespace")+4
-                for n,(_,name,cap,path) in enumerate(group):
-                    x=2+n%columns*size
-                    top=y+n//columns*size
-                    tag=f"cell{len(lookup)}"
-                    lookup[tag]=f"{name}   •   {kind}   •   Cấp tối đa {cap}"
-                    canvas.create_rectangle(x,top,x+size-6,top+size-6,outline=color,fill=BG,tags=tag)
-                    cx,cy=x+(size-6)//2,top+(size-6)//2
-                    if path in self.photos:
-                        canvas.create_image(cx,cy,image=self.photos[path],tags=tag)
-                    else:
-                        placeholder=canvas.create_text(cx,cy,text="◇",fill=color,tags=tag)
-                        visible[path].append((placeholder,cx,cy,tag))
-                y+=math.ceil(len(group)/columns)*size+3
-            canvas.configure(scrollregion=(0,0,canvas.winfo_width(),max(y,canvas.winfo_height())))
-            detail.configure(text="Trỏ hoặc bấm vào biểu tượng để xem tên và cấp tối đa." if lookup else "Không có kết quả.")
-        def show():
-            canvas.yview_moveto(0)
-            draw()
-        def describe(event):
-            for tag in canvas.gettags("current"):
-                if tag in lookup:
-                    detail.configure(text=lookup[tag])
-        canvas.bind("<Motion>",describe)
-        canvas.bind("<Button-1>",describe)
-        canvas.bind("<Configure>",draw)
-        def display(pair):
-            path,data=pair
-            try:
-                img=tk.PhotoImage(data=data,format="png")
-            except tk.TclError:
-                return
-            originals[path]=img
-            photo=scaled(img)
-            self.photos[path]=photo
-            for placeholder,cx,cy,tag in visible.pop(path,[]):
-                canvas.delete(placeholder)
-                canvas.create_image(cx,cy,image=photo,tags=tag)
-        show()
-        paths=[r[-1] for _,rows in heroes.values() for r in rows]+[r[-1] for r in runes]
-        self.load_icons(paths,display)
+        try:
+            status=w.latest_save()
+        except OSError:
+            status="Chưa mở được save. Game có thể đang ghi dữ liệu."
+        self.notes[1].configure(text="Đội hình từ save")
+        if not hasattr(self,"save_info"):
+            self.save_info=self.label(page,"",TEXT)
+            self.save_info.pack(fill="x",pady=6)
+            self.label(page,"Chưa có bộ đọc ES3 tương thích. Chưa xác định nhân vật, kỹ năng và rune.").pack(fill="x")
+            self.label(page,"Không sử dụng dữ liệu mẫu để tính hiệu suất tài khoản.").pack(fill="x")
+        self.save_info.configure(text=status)
 
     def farming(self,stages):
+        from .calibration import Session
         page=self.pages[2]
-        names={w.stage_name(r):r for r in stages}
-        floor=stages[0]
-        saved=self.app.cfg.get("farm_calibration",{})
-        extra=dict(saved.get("extra",{}))
-        chosen=saved.get("ceiling")
-        if chosen not in names:
-            chosen=w.stage_name(stages[1])
+        engine=self.app.engine
+        self.notes[2].configure(text="Tự đo Thường 1-1 và màn liền trước màn cao nhất đã mở. F4 để dừng.".replace("F4",self.app.active_hk_name))
         row=self.row(page)
-        low=self.field(row,"Thường 1-1",6,saved.get("floor",""))
-        ceiling=self.field(row,"Màn cao nhất",15,chosen,list(names)[1:])
-        high=self.field(row,"Thời gian",6,saved.get("high",""))
-        self.action(row,"Tính",lambda:calculate())
-        row=self.row(page)
-        hero=self.field(row,"Cấp",4,saved.get("level",""))
-        bonus=self.field(row,"EXP +%",5,saved.get("bonus","0"))
-        goal=self.field(row,"Ưu tiên",7,"EXP",["EXP","Vàng"],lambda:refresh())
-        mode=self.field(row,"",11,"Tất cả",["Tất cả",*w.MODES.values()],lambda:refresh())
-        chapter=self.field(row,"Ch.",4,"Tất cả",["Tất cả","1","2","3"],lambda:refresh())
-        def visible(r):
-            return (mode.get() in ("Tất cả",w.MODES[r["difficulty"]]) and
-                    chapter.get() in ("Tất cả",str(r["act"])))
-        tree=self.tree(page,[("Màn",125),("Cấp",42),("HP",82),("Đợt",41),("Giây",60),("EXP/giờ",116),("Vàng/giờ",104)])
-        note=self.label(page,"Chưa nhập thời gian • Xếp theo EXP/HP. Hàng xanh dùng thời gian đã đo.")
-        note.pack(fill="x",pady=(4,0))
-        def refresh():
-            if low.get() and high.get():
-                calculate()
-                return
-            tree.delete(*tree.get_children())
-            tree.heading("4",text="EXP/HP" if goal.get()=="EXP" else "Vàng/HP")
-            tree.heading("5",text="EXP/vòng")
-            tree.heading("6",text="Vàng/vòng")
-            gold=goal.get()=="Vàng"
-            for r in sorted(stages,key=lambda r:r["goldPerHP" if gold else "expPerHP"],reverse=True):
-                if visible(r):
-                    tree.insert("","end",iid=w.stage_name(r),values=(w.stage_name(r),r["level"],f'{r["totalHP"]:,}',r["waves"],
-                        f'{r["goldPerHP" if gold else "expPerHP"]:.4f}',f'{r["expectedEXP"]:,}',f'{r["expectedGold"]:,}' ))
-            note.configure(text=f"Chưa nhập thời gian • Xếp theo {goal.get()}/HP. Không gồm boss cuối chương.")
-        def calculate():
-            tree.delete(*tree.get_children())
+        first=self.label(row,"Thường 1-1   —",TEXT)
+        first.pack(side="left",padx=(0,20))
+        last=self.label(row,"Mốc cao   —",TEXT)
+        last.pack(side="left")
+        note=self.label(page,"Chưa có thông số từ save. Chỉ hiển thị thời gian game, không dự đoán EXP hoặc vàng.")
+        note.pack(side="bottom",fill="x",pady=4)
+        table=self.tree(page,[("Màn",160),("Trạng thái",250),("Thời gian game",130)])
+
+        def message(text):
+            self.notes[2].configure(text=text)
+            self.app._enqueue_log(text)
+
+        def progress(pair):
+            stage,seconds=pair
+            name=w.stage_name(stage)
+            if seconds:
+                target=first if stage==stages[0] else last
+                target.configure(text=f"{name}   {seconds}s")
+            table.insert("","end",values=(name,"Hoàn thành" if seconds else "Bại trận",
+                                         f"{seconds}s" if seconds else "—"))
+            table.yview_moveto(1)
+
+        def finish(text):
+            message(text)
+            button.configure(state="normal")
+
+        def worker():
+            engine.is_busy_action=True
+            def notify(text):
+                engine.busy_label="Đang đo thời gian"
+                self.events.put((message,text))
+            def record(stage,seconds):
+                self.events.put((progress,(stage,seconds)))
             try:
-                level=int(hero.get() or 0)
-                pct=float((bonus.get() or "0").replace(",","."))
-                if not 0<=level<=100 or not math.isfinite(pct) or not 0<=pct<=100000:
-                    raise ValueError
-                top=names[ceiling.get()]
-                times={floor["key"]:w.seconds(low.get()),top["key"]:w.seconds(high.get())}
-                for key,value in extra.items():
-                    if key in names and w.stage_order(names[key])<=w.stage_order(top):
-                        times.setdefault(names[key]["key"],w.seconds(value))
-                ranks,dps,wave=w.optimize(stages,times,top,level,pct,goal.get()=="Vàng")
-            except ValueError:
-                note.configure(text="Kiểm tra cấp, % EXP và thời gian hai màn khác nhau. Màn cao cần đủ thời gian.")
+                Session(engine,notify).run(stages,record)
+                text="Đã đo hai màn. Chưa có dữ liệu tài khoản để xếp hạng chính xác."
+            except Exception as exc:
+                text="Đã hủy đo." if engine.stop_event.is_set() else f"Đo bị dừng • {exc}"
+            self.events.put((finish,text))
+
+        def start():
+            if engine.is_running() or engine.is_manual_active() or engine.is_busy_action:
+                message("Hãy dừng tác vụ đang chạy trước khi đo.")
                 return
-            tree.heading("4",text="Giây")
-            tree.heading("5",text="EXP/giờ")
-            tree.heading("6",text="Vàng/giờ")
-            self.app.cfg["farm_calibration"]=dict(ceiling=ceiling.get(),floor=low.get(),high=high.get(),
-                                                 level=hero.get(),bonus=bonus.get(),extra=extra)
-            for r,sec,xp,gold in ranks:
-                if visible(r):
-                    tree.insert("","end",iid=w.stage_name(r),values=(w.stage_name(r),r["level"],f'{r["totalHP"]:,}',r["waves"],
-                                f"{sec:.1f}",f"{xp:,.0f}",f"{gold:,.0f}"),tags=("measured",) if r["key"] in times else ())
-            note.configure(text=f"{len(tree.get_children())} màn  •  DPS ≈ {dps:,.1f}  •  {wave:.2f}s/đợt  •  Xanh = thời gian đã đo")
-        def calibrate(event):
-            label=tree.identify_row(event.y)
-            if label not in names:
-                return
-            var=low if names[label]==floor else high if label==ceiling.get() else None
-            value=simpledialog.askstring("Thời gian clear",label+" · Giây hoặc mm:ss. Để trống để bỏ mốc.",
-                      parent=page,initialvalue=var.get() if var else extra.get(label,""))
-            if value is None:
-                return
-            try:
-                if value.strip():
-                    w.seconds(value)
-            except ValueError:
-                note.configure(text="Thời gian không hợp lệ.")
-                return
-            if var:
-                var.set(value.strip())
-            elif value.strip():
-                extra[label]=value.strip()
-            else:
-                extra.pop(label,None)
-            refresh()
-        tree.bind("<Double-1>",calibrate)
-        self.notes[2].configure(text="Nhập hai thời gian (giây hoặc mm:ss). Nhấp đúp một màn để thêm mốc đo.")
-        refresh()
+            table.delete(*table.get_children())
+            first.configure(text="Thường 1-1   —")
+            last.configure(text="Mốc cao   —")
+            button.configure(state="disabled")
+            message("Đang kiểm tra cửa sổ game…")
+            engine._run_one_shot("calibrate",worker)
+
+        button=self.action(row,"Tính",start)
 
     def drops(self,result):
         items,sources=result

@@ -113,13 +113,6 @@ class CubeCrafter:
             if occs_after == 0:
                 return img
 
-            if attempt == 0:
-                img, p2 = self.eng.panels.ensure_panel(img, "stash", scale)
-                if p2["stash"][0]:
-                    if self.eng.stash.click_bag_to_stash(img, p2["stash"][1], scale):
-                        simg = self.eng.capture()
-                        if simg is not None:
-                            img = simg
         return img
 
     def wait_for_synthesis_completion(self, cube_pt, scale: float = 1.0, max_wait: float = 2.8):
@@ -244,6 +237,9 @@ class CubeCrafter:
             if img is None or self.eng.stop_event.is_set():
                 break
             img = self.clear_cube_to_empty(img, (cx, cy), scale, max_tries=3)
+            img = self.eng.panels.sort_visible(img,scale)
+            if img is None or not self.eng.panels.detect_panels(img,scale)["cube"][0]:
+                break
 
         if merges > 0:
             self.eng.log(f"Đã tổng hợp hết {cat_vn}: tổng cộng {merges} lần.")
@@ -288,7 +284,7 @@ class CubeCrafter:
                 img, m_eq = self.run_category_synthesis_loop(img, (cx, cy), "equip", scale)
                 total_merges += m_eq
 
-            if do_mat and not self.eng.stop_event.is_set():
+            if do_mat and img is not None and not self.eng.stop_event.is_set():
                 img, m_mt = self.run_category_synthesis_loop(img, (cx, cy), "material", scale)
                 total_merges += m_mt
                 if do_equip and img is not None and not self.eng.stop_event.is_set():
