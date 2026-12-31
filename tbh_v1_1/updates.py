@@ -33,8 +33,7 @@ def release(info):
     tag = info["tag_name"]
     if info["prerelease"] or info["draft"] or not tag.startswith("v"):
         return None
-    # This legacy release predates the version reset to v1.1.0.
-    if tag == "v1.2.0" or version(tag[1:]) <= version(APP_VERSION):
+    if version(tag[1:]) <= version(APP_VERSION):
         return None
     url = f"{SITE}/releases/download/{tag}/{NAME}"
     for item in info["assets"]:

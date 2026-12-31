@@ -16,6 +16,7 @@ from .constants import (
     SHCORE, USER32, WM_HOTKEY, WM_QUIT,
 )
 from . import UPDATED_ON
+from .companion import Companion
 from .tray import Tray, ICON
 from .engine import AutoEngineV11
 from .updates import Updates
@@ -288,6 +289,7 @@ class TBHAutoAppV11:
         self.lbl_timer.pack(anchor="w",pady=(3,0))
 
         self.body_frame = tk.Frame(self.root,bg=BG)
+        self.companion = Companion(self,action,rounded)
         self.body_frame.pack(fill="both",expand=True,padx=12,pady=(8,0))
         stats = line(self.body_frame)
         self.metrics = []
@@ -368,13 +370,24 @@ class TBHAutoAppV11:
         self._show_page()
 
     def _show_page(self):
-        self.body_frame.pack_forget()
-        self.settings.pack_forget()
+        tabs=self.companion
+        tabs.nav.pack_forget()
+        for page in [*tabs.pages,self.settings]:
+            page.pack_forget()
         if not self.is_mini_mode:
-            page = self.settings if self.settings_open else self.body_frame
+            if not self.settings_open:
+                tabs.nav.pack(fill="x",padx=12,pady=(7,0))
+            page = self.settings if self.settings_open else tabs.pages[tabs.current]
             page.pack(fill="both",expand=True,padx=12,pady=(8,0))
 
     def _apply_ttk_theme(self, sc):
+        self.style.configure("Vertical.TScrollbar",background=SOFT,arrowcolor=TEXT,
+                             troughcolor=BG,bordercolor=BG,lightcolor=SOFT,darkcolor=SOFT)
+        self.style.configure("Treeview",bordercolor=CARD,lightcolor=CARD,darkcolor=CARD,background=CARD,fieldbackground=CARD,foreground=TEXT,
+                             font=self.f_small,rowheight=max(30,round(25*sc)),borderwidth=0)
+        self.style.configure("Treeview.Heading",bordercolor=CARD,lightcolor=SOFT,darkcolor=SOFT,background=SOFT,foreground=TEXT,font=self.f_bold)
+        self.style.map("Treeview.Heading",background=[("active","#3a5065")])
+        self.style.map("Treeview",background=[("selected","#28505c")],foreground=[("selected","white")])
         self.style.configure("TCombobox",background=SOFT,arrowcolor=TEXT,
                              bordercolor=SOFT,lightcolor=SOFT,darkcolor=SOFT,padding=4)
         self.style.map("TCombobox",fieldbackground=[("readonly",BG)],foreground=[("readonly",TEXT)],
@@ -467,7 +480,7 @@ class TBHAutoAppV11:
             target_w = max(432, round(self.BASE_MINI_W * sc), self.head.winfo_reqwidth()+10)
         else:
             target_w = max(600, round(self.BASE_FULL_W * sc), self.body_frame.winfo_reqwidth()+24)
-            target_h += self.body_frame.winfo_reqheight()+8
+            target_h += self.body_frame.winfo_reqheight()+15+self.companion.nav.winfo_reqheight()
         target_w = min(ww-24, target_w)
         target_h = min(wh-40, target_h)
         self.root.minsize(target_w, target_h)

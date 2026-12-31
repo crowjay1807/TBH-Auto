@@ -17,7 +17,6 @@ class UpdatesTest(unittest.TestCase):
         self.info = dict(tag_name="v99.0.0",draft=False,prerelease=False,assets=[self.asset])
 
     def test_metadata(self):
-        self.assertIsNone(u.release(dict(self.info, tag_name="v1.2.0")))
         self.assertIsNone(u.release(dict(self.info, prerelease=True)))
         self.assertIsNone(u.release(dict(self.info, tag_name="v"+u.APP_VERSION)))
         for key in ("digest","browser_download_url","name"):
