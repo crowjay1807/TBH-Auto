@@ -50,21 +50,15 @@ class ChestClaimer:
         if sub.size == 0:
             return []
 
-        b_ch, g_ch, r_ch = sub[:, :, 0], sub[:, :, 1], sub[:, :, 2]
-        light_mask = ((b_ch >= 182) & (g_ch >= 182) & (r_ch >= 170)).astype(np.uint8)
-        if int(np.count_nonzero(light_mask)) < 95:
+        light = cv2.inRange(sub,(182,182,170),(255,255,255))
+        if cv2.countNonZero(light) < 95:
             return []
-        dens = cv2.blur(light_mask * 255, (18, 14))
-        ys, xs = np.where(dens >= 115)
-        if xs.size == 0:
+        dense = cv2.compare(cv2.blur(light,(18,14)),115,cv2.CMP_GE)
+        x,y,width,height = cv2.boundingRect(dense)
+        if not width:
             return []
-
-        pad_x, pad_y = 42, 34
-        bx1 = max(x1, x1 + int(np.min(xs)) - pad_x)
-        by1 = max(y1, y1 + int(np.min(ys)) - pad_y)
-        bx2 = min(x2, x1 + int(np.max(xs)) + pad_x)
-        by2 = min(y2, y1 + int(np.max(ys)) + pad_y)
-        tight_reg = (bx1, by1, bx2, by2)
+        tight_reg = (max(x1,x1+x-42), max(y1,y1+y-34),
+                     min(x2,x1+x+width+41), min(y2,y1+y+height+33))
 
         cands = []
         if self.eng.cfg.get("auto_claim_blue", True):
@@ -102,7 +96,10 @@ class ChestClaimer:
             cur_type = btype
             lx, ly = lx_1x, ly_1x
 
+            deadline = time.perf_counter() + .170
             for chain in range(BOX_MAX_CHAIN_BURSTS):
+                if chain and time.perf_counter() + .060 > deadline:
+                    break
                 if self.eng.stop_event.is_set():
                     break
 
@@ -118,12 +115,11 @@ class ChestClaimer:
 
                 if cur_type == "blue":
                     self.eng.boxes_blue_count += 1
-                    self.eng.map_blue_seen_this_stage = True
                 else:
                     self.eng.boxes_brown_count += 1
                 self.eng.chests_since_stash_check += 1
 
-                if chain >= BOX_MAX_CHAIN_BURSTS - 1 or self.eng.stop_event.is_set():
+                if chain >= BOX_MAX_CHAIN_BURSTS - 1 or self.eng.stop_event.is_set() or time.perf_counter()+.075 > deadline:
                     break
 
                 rx1, ry1 = max(0, lx - roi_pad_x), max(0, ly - roi_pad_y)

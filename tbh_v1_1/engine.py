@@ -22,10 +22,8 @@ from .constants import (
     USER32,
 )
 from .cube_crafter import CubeCrafter
-from .farm_meter import FarmMeter
 from .input_ctrl import InputController
 from .panel_manager import PanelManager
-from .portal_navigator import PortalNavigator
 from .stash_sorter import StashSorter
 from .vision_slots import MaterialClassifier, classify_slot
 
@@ -33,7 +31,7 @@ from .vision_slots import MaterialClassifier, classify_slot
 class AutoEngineV11:
     """
     Central coordinator uniting capture, input, panel management, chest claiming,
-    smart non-DLC stash sorting, continuous Cube synthesis, and sequential Portal map farming.
+    smart non-DLC stash sorting, continuous Cube synthesis, and chest collection.
     """
 
     def __init__(self, cfg: dict, log_cb=None):
@@ -48,6 +46,7 @@ class AutoEngineV11:
         self.own_gui_hwnd = None
         self.base_templates = {}
         self.scaled_cache = {}
+        self._slot_states = {}
         self.raw_window_scale = None
         self.raw_window_size = None
         self.chest_band_hint = None
@@ -58,9 +57,7 @@ class AutoEngineV11:
         self.panels = PanelManager(self)
         self.chests = ChestClaimer(self)
         self.stash = StashSorter(self)
-        self.meter = FarmMeter(self)
         self.crafter = CubeCrafter(self)
-        self.portal = PortalNavigator(self)
 
         # Runtime statistics & state
         self.is_busy_action = False
@@ -72,14 +69,6 @@ class AutoEngineV11:
         self.stash_runs_count = 0
         self.craft_merges_equip = 0
         self.craft_merges_mat = 0
-
-        self.current_map_idx = 0
-        self.current_map_label = "Giữ nguyên màn hiện tại"
-        self.map_started_at = 0.0
-        self.map_no_blue_clears = 0
-        self.map_last_clear_t = 0.0
-        self.map_blue_seen_this_stage = False
-        self.map_initial_nav_done = False
 
         self._load_templates()
 
@@ -159,15 +148,22 @@ class AutoEngineV11:
         self.raw_window_size = (ww, wh)
         dpi_sc = self._window_dpi_scale()
         ratio_w = round(ww / 970.0, 2)
+        if abs(ww-970*ratio_w) <= 2 and abs(wh-892*ratio_w) <= 2 and ratio_w in (1.,1.25,1.5,1.75,2.,2.5,3.):
+            self.raw_window_scale = ratio_w
+            return ratio_w
         cands = []
         for c in (dpi_sc, ratio_w, 1.0, 2.0, 1.5, 1.25, 1.75, 0.75):
             if 0.6 <= c <= 3.0 and all(abs(c - ex) > 0.04 for ex in cands):
                 cands.append(round(c, 3))
 
+        # A non-standard window only needs one acquisition for all DPI probes.
+        raw = capture_rect_1x(self.hwnd, raw_scale=1.0)
         for sc in cands[:4]:
-            test_im = capture_rect_1x(self.hwnd, raw_scale=sc, sub_rect_1x=None)
-            if test_im is None:
-                continue
+            if raw is None or self.stop_event.is_set():
+                break
+            test_im = raw if sc == 1 else cv2.resize(
+                raw, (round(ww/sc),round(wh/sc)),
+                interpolation=cv2.INTER_AREA if sc>1 else cv2.INTER_CUBIC)
             th, tw = test_im.shape[:2]
             hdr_band = (0, int(th * 0.08), tw, int(th * 0.50))
             bar_band = (0, int(th * 0.60), tw, th)
@@ -276,6 +272,23 @@ class AutoEngineV11:
         if crop.shape[0] < th or crop.shape[1] < tw:
             return False, None, 0.0
 
+        # Search a small monochrome pyramid, then verify the candidate at full
+        # resolution in BGR. Keep small slots and map labels pixel-exact.
+        if crop.shape[0]*crop.shape[1] >= 42000 and min(th,tw) >= 12 and not use_gray:
+            if crop.max() < 8:
+                return False, None, 0.0
+            step = 4 if min(th,tw)>=32 else 2
+            def reduced(patch):
+                return cv2.cvtColor(cv2.resize(patch,None,fx=1/step,fy=1/step,
+                                               interpolation=cv2.INTER_AREA),cv2.COLOR_BGR2GRAY)
+            rough = cv2.matchTemplate(reduced(crop),reduced(t),cv2.TM_CCOEFF_NORMED)
+            _,score,_,(rx,ry) = cv2.minMaxLoc(rough)
+            if score < .38:
+                return False, None, 0.0
+            pad = step*2
+            dx,dy = max(0,rx*step-pad),max(0,ry*step-pad)
+            crop = crop[dy:ry*step+th+pad,dx:rx*step+tw+pad]
+            x1,y1 = x1+dx,y1+dy
         res = cv2.matchTemplate(crop, t, cv2.TM_CCOEFF_NORMED)
         _, max_val, _, max_loc = cv2.minMaxLoc(res)
         conf = float(max_val)
@@ -325,7 +338,13 @@ class AutoEngineV11:
                     slots.append((r, c, (cx, cy), "uncertain", None))
                     continue
                 patch = img[y1:y2, x1:x2]
-                st = classify_slot(patch, blank_tpl)
+                key = (id(blank_tpl), patch.tobytes())
+                st = self._slot_states.get(key)
+                if st is None:
+                    st = classify_slot(patch, blank_tpl)
+                    if len(self._slot_states) >= 384:
+                        self._slot_states.clear()
+                    self._slot_states[key] = st
                 if st == "blank":
                     blanks += 1
                 elif st == "occupied":
@@ -366,11 +385,8 @@ class AutoEngineV11:
         self.is_busy_action = False
         self.busy_label = ""
         self.chests_since_stash_check = 0
-        self.map_initial_nav_done = False
         self.next_craft_at = time.time() + self.get_craft_interval()
         self.stop_event.clear()
-        self.meter.last_clear = None
-        self.meter.reset()
         self.log("Bắt đầu chạy Auto.")
         self.worker_thread = threading.Thread(target=self._loop, daemon=True)
         self.worker_thread.start()
@@ -433,27 +449,6 @@ class AutoEngineV11:
             return
         self._run_one_shot("clean_stash1", self.stash.clean_weapons_out_of_stash1)
 
-    def trigger_switch_map_now(self, map_idx: int = 0):
-        seq = self.cfg.get("map_sequence") or []
-        if not seq:
-            self.log("Danh sách map đang trống!")
-            return
-        self.current_map_idx = max(0, min(int(map_idx), len(seq) - 1))
-        if self.is_running():
-            self.map_initial_nav_done = False
-            self.log(f"Đang chuyển ngay tới Map #{self.current_map_idx + 1}...")
-            return
-
-        def _job():
-            self.is_busy_action = True
-            route = seq[self.current_map_idx]
-            self.busy_label = f"Chuyển map {route['level']}..."
-            self.portal.navigate_to_map(route)
-            if self.cfg.get("auto_hide_game_ui", True):
-                self.panels.hide_game_ui()
-
-        self._run_one_shot("nav", _job)
-
     def trigger_learn_materials_from_dlc_stash(self):
         if self.is_running():
             self.log("Vui lòng dừng Auto trước khi quét học thêm nguyên liệu.")
@@ -464,6 +459,7 @@ class AutoEngineV11:
     # Main High-Speed Worker Loop
     # ------------------------------------------------------------------
     def _loop(self):
+        first_frame = True
         last_box_t = 0.0
         last_stash_t = 0.0
         last_panel_t = 0.0
@@ -479,7 +475,7 @@ class AutoEngineV11:
         while not self.stop_event.is_set():
             now = time.time()
             need_full_frame = (
-                not self.map_initial_nav_done
+                first_frame
                 or (now - last_panel_t >= PANEL_CACHE_SECONDS)
                 or (
                     cached_panels["hero"][0]
@@ -511,122 +507,25 @@ class AutoEngineV11:
                         break
                     continue
 
-            # 0. Initial Sequential Map Navigation
-            if self.cfg.get("map_farming_enabled", False) and not self.map_initial_nav_done:
-                seq = self.cfg.get("map_sequence") or []
-                self.map_initial_nav_done = True
-                if seq:
-                    self.current_map_idx = max(0, min(self.current_map_idx, len(seq) - 1))
-                    ok_nav = self.portal.navigate_to_map(seq[self.current_map_idx])
-                    if not ok_nav and len(seq) > 1:
-                        self.portal.advance_to_next_map("bỏ qua màn lỗi")
-                    elif self.cfg.get("auto_hide_game_ui", True):
-                        self.panels.hide_game_ui()
-                    self.is_busy_action = False
-                    self.busy_label = ""
-                    last_panel_t = 0.0
-                    continue
-            elif not self.map_initial_nav_done:
-                self.map_initial_nav_done = True
-                self.meter.begin(self.cfg.get("manual_map"), partial=True)
-                if self.meter.refreshed:
-                    last_panel_t = 0.0
-                    continue
+            if first_frame:
+                first_frame = False
                 if self.cfg.get("auto_hide_game_ui", True):
-                    self.panels.hide_game_ui(img)
-                    last_panel_t = 0.0
+                    self.panels.hide_game_ui()
                     continue
-
-            if img is not None and (now - last_panel_t >= PANEL_CACHE_SECONDS):
+            if img is not None and now - last_panel_t >= PANEL_CACHE_SECONDS:
                 cached_panels = self.panels.detect_panels(img, 1.0)
                 last_panel_t = now
 
-            measured = self.meter.poll(img if img is not None else band_img)
-            if self.meter.refreshed:
-                img = self.capture()
-                if img is None:
-                    continue
-                last_panel_t = 0.0
-
             # 1. Fast Box Claiming
             claimed_now = False
-            claimed_type = ""
             eff_box_cd = 0.5 if now < stash_blocked_until else BOX_COOLDOWN
             if now - last_box_t >= eff_box_cd:
                 if img is not None:
-                    claimed_now, claimed_type = self.chests.claim_box(img)
+                    claimed_now, _ = self.chests.claim_box(img)
                 else:
-                    claimed_now, claimed_type = self.chests.claim_box(band_img, y_offset_1x=band_y0)
+                    claimed_now, _ = self.chests.claim_box(band_img, y_offset_1x=band_y0)
                 if claimed_now:
                     last_box_t = time.time()
-
-            # 2. Sequential Map Farming progression
-            if self.cfg.get("map_farming_enabled", False) and (self.cfg.get("map_sequence") or []):
-                mode = str(self.cfg.get("map_advance_mode", "clear_or_blue"))
-                if self.map_started_at <= 0:
-                    self.map_started_at = now
-
-                if mode == "timer":
-                    limit_sec = max(15, int(self.cfg.get("map_timer_sec", 180) or 180))
-                    if now - self.map_started_at >= limit_sec:
-                        self.portal.advance_to_next_map(f"đủ {limit_sec}s")
-                        self.is_busy_action = False
-                        self.busy_label = ""
-                        last_panel_t = 0.0
-                        continue
-                else:
-                    if claimed_now and claimed_type == "blue":
-                        if self.cfg.get("map_repeat_on_blue", False) and mode == "clear_or_blue":
-                            self.log("Nhận Rương Xanh -> Lặp lại màn hiện tại theo cài đặt.")
-                            self.map_no_blue_clears = 0
-                            self.map_started_at = time.time()
-                        else:
-                            self.sleep(0.16)
-                            if self.cfg.get("auto_stash_enabled", True):
-                                self.stash.stash_backpack(allow_craft=True)
-                            self.portal.advance_to_next_map("đã nhận Rương Xanh")
-                            self.is_busy_action = False
-                            self.busy_label = ""
-                            last_panel_t = 0.0
-                            continue
-
-                    if now - self.map_last_clear_t >= 8.0 and now - self.map_started_at >= 6.0:
-                        clear_frame = img if img is not None else band_img
-                        clear_seen = measured if self.meter.label else (
-                            self.portal.detect_stage_clear(img, 1.0)
-                            if img is not None
-                            else self.find_tpl(clear_frame, "round_done", 1.0, None, 0.78)[0]
-                        )
-                        if clear_seen:
-                            self.map_last_clear_t = now
-                            self.sleep(0.22)
-                            late_img = self.capture()
-                            if late_img is not None:
-                                l_ok, l_type = self.chests.claim_box(late_img)
-                                if l_ok and l_type == "blue":
-                                    if not (self.cfg.get("map_repeat_on_blue", False) and mode == "clear_or_blue"):
-                                        self.portal.advance_to_next_map("nhận Rương Xanh cuối màn")
-                                        self.is_busy_action = False
-                                        self.busy_label = ""
-                                        last_panel_t = 0.0
-                                        continue
-
-                            if mode == "clear_once":
-                                self.portal.advance_to_next_map("Clear màn")
-                                self.is_busy_action = False
-                                self.busy_label = ""
-                                last_panel_t = 0.0
-                                continue
-                            else:
-                                self.map_no_blue_clears += 1
-                                max_clears = max(1, int(self.cfg.get("map_no_blue_clear_limit", 2) or 2))
-                                self.log(f"Clear màn chưa rơi rương xanh ({self.map_no_blue_clears}/{max_clears}).")
-                                if self.map_no_blue_clears >= max_clears:
-                                    self.portal.advance_to_next_map(f"đủ {max_clears} lần Clear")
-                                    self.is_busy_action = False
-                                    self.busy_label = ""
-                                    last_panel_t = 0.0
-                                    continue
 
             # 3. Backpack Full Check
             if self.cfg.get("auto_stash_enabled", True) and now >= stash_blocked_until and (now - last_stash_t) >= STASH_CHECK_COOLDOWN:

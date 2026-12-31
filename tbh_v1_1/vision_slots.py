@@ -13,13 +13,14 @@ def classify_slot(slot_img, blank_tpl) -> str:
         return "uncertain"
 
     sh, sw = slot_img.shape[:2]
-    tpl_conf = None
     if blank_tpl is not None:
         th, tw = blank_tpl.shape[:2]
         if th <= sh and tw <= sw:
             res = cv2.matchTemplate(slot_img, blank_tpl, cv2.TM_CCOEFF_NORMED)
             _, max_val, _, _ = cv2.minMaxLoc(res)
             tpl_conf = float(max_val)
+            if tpl_conf >= BLANK_SLOT_THRESHOLD:
+                return "blank"
 
     inner_sz = max(6, int(round(min(sw, sh) * 0.78)))
     ix1 = max(0, (sw - inner_sz) // 2)
@@ -30,34 +31,23 @@ def classify_slot(slot_img, blank_tpl) -> str:
 
     hsv = cv2.cvtColor(inner, cv2.COLOR_BGR2HSV)
     gray = cv2.cvtColor(inner, cv2.COLOR_BGR2GRAY)
-    sat = hsv[:, :, 1]
     val = hsv[:, :, 2]
     px = max(1, inner.shape[0] * inner.shape[1])
 
-    mean_v = float(np.mean(val))
-    mean_s = float(np.mean(sat))
-    std_g = float(np.std(gray))
-    colored_r = float(np.count_nonzero((sat > 45) & (val > 45)) / px)
-    bright_r = float(np.count_nonzero(val > 105) / px)
-    vbright_r = float(np.count_nonzero(val > 145) / px)
-    edges = cv2.Canny(gray, 35, 110)
-    edge_r = float(np.count_nonzero(edges) / px)
-
-    blank_by_tpl = tpl_conf is not None and tpl_conf >= BLANK_SLOT_THRESHOLD
-    vis_occ = colored_r >= 0.13 or bright_r >= 0.18 or vbright_r >= 0.08 or edge_r >= 0.15 or std_g >= 38.0
-    vis_blank = (
-        mean_v <= 95.0
-        and mean_s <= 55.0
-        and colored_r <= 0.09
-        and bright_r <= 0.14
-        and vbright_r <= 0.05
-        and edge_r <= 0.12
-        and std_g <= 35.0
-    )
-
-    if blank_by_tpl or (vis_blank and not vis_occ):
+    mean_s, mean_v = cv2.mean(hsv)[1:3]
+    std_g = cv2.meanStdDev(gray)[1][0,0]
+    colored_r = cv2.countNonZero(cv2.inRange(hsv,(0,46,46),(255,255,255))) / px
+    bright_r = cv2.countNonZero(cv2.threshold(val,105,255,cv2.THRESH_BINARY)[1]) / px
+    if colored_r >= .13 or bright_r >= .18 or std_g >= 38:
+        return "occupied"
+    vbright_r = cv2.countNonZero(cv2.threshold(val,145,255,cv2.THRESH_BINARY)[1]) / px
+    if vbright_r >= .08:
+        return "occupied"
+    edge_r = cv2.countNonZero(cv2.Canny(gray,35,110))/px
+    if (mean_v <= 95 and mean_s <= 55 and colored_r <= .09 and bright_r <= .14
+            and vbright_r <= .05 and edge_r <= .12 and std_g <= 35):
         return "blank"
-    if vis_occ:
+    if edge_r >= .15:
         return "occupied"
     return "uncertain"
 
@@ -139,6 +129,7 @@ class MaterialClassifier:
         return int(np.count_nonzero(outline)) >= max(10, int(w_cnt * 1.1))
 
     def reload(self):
+        exact = {}
         bgr_vecs = []
         grad_vecs = []
         names = []
@@ -167,8 +158,20 @@ class MaterialClassifier:
                         bgr_vecs.append(vb)
                         grad_vecs.append(vg)
                         names.append(p.name)
+                        exact.setdefault(im[5:33,5:33][self.mask28>0].tobytes(),p.name)
                 except Exception:
                     pass
+
+        self._matches = {}
+        self._exact = exact
+        # Precompute all shifted gather indices, including reflected Sobel edges.
+        y,x = np.nonzero(self.mask28)
+        base = np.arange(38*38).reshape(38,38)
+        windows = np.lib.stride_tricks.sliding_window_view(base[3:35,3:35],(28,28))
+        self._pixels = windows.reshape(25,28,28)[:,y,x]
+        padded = np.pad(windows,((0,0),(0,0),(1,1),(1,1)),mode="reflect")
+        self._tiles = padded.transpose(0,2,1,3).reshape(150,150)
+        self._edges = np.arange(150*150).reshape(5,30,5,30).transpose(0,2,1,3).reshape(25,30,30)[:,y+1,x+1]
 
         self.mat_names = names
         self.bgr_matrix = np.stack(bgr_vecs, axis=1) if bgr_vecs else None
@@ -186,6 +189,14 @@ class MaterialClassifier:
             else slot_img
         )
 
+        key = slot38.tobytes()
+        if key not in self._matches:
+            if len(self._matches) >= 256:
+                self._matches.clear()
+            self._matches[key] = self._match_uncached(slot38)
+        return self._matches[key]
+
+    def _match_uncached(self, slot38):
         # 1. Guaranteed Equipment exclusion: Red [X] unusable-equipment badge
         if self._has_red_x_equipment_badge(slot38):
             return False, 0.0, "equip_red_x"
@@ -194,20 +205,31 @@ class MaterialClassifier:
         best_score = -1.0
         best_nm = ""
         if self.bgr_matrix is not None and self.grad_matrix is not None:
-            for dy in range(-2, 3):
-                for dx in range(-2, 3):
-                    vb, vg = self._extract_features(slot38, dx, dy)
-                    if vb is None or vg is None:
-                        continue
-                    sc_bgr = vb @ self.bgr_matrix
-                    sc_grad = vg @ self.grad_matrix
-                    # Dual score rewards both exact BGR matches and dimmed-template silhouette+color matches
-                    comb = np.maximum(sc_bgr, 0.45 * sc_bgr + 0.55 * sc_grad)
-                    idx = int(np.argmax(comb))
-                    val = float(comb[idx])
-                    if val > best_score:
-                        best_score = val
-                        best_nm = self.mat_names[idx]
+            name = self._exact.get(slot38[5:33,5:33][self.mask28>0].tobytes())
+            if name:
+                return True, 1.0, name
+            def unit_rows(a):
+                a -= a.mean(axis=1,keepdims=True)
+                lengths = np.sqrt(np.einsum("ij,ij->i",a,a))
+                a /= np.maximum(lengths[:,None],1.e-5)
+                return a, lengths>1.e-5
+
+            # Evaluate all 25 translations together. Each tile has its own
+            # reflected border, identical to Sobel on an isolated patch.
+            colors = slot38.reshape(-1,3)[self._pixels].reshape(25,-1).astype(np.float32)
+            gray = cv2.cvtColor(slot38,cv2.COLOR_BGR2GRAY).ravel()[self._tiles]
+            gx = cv2.Sobel(gray,cv2.CV_32F,1,0).ravel()[self._edges]
+            gy = cv2.Sobel(gray,cv2.CV_32F,0,1).ravel()[self._edges]
+            colors, vc = unit_rows(colors)
+            edges, ve = unit_rows(np.concatenate((gx,gy),axis=1))
+            sc = colors @ self.bgr_matrix
+            sg = edges @ self.grad_matrix
+            scores = np.maximum(sc,0.45*sc+0.55*sg)
+            scores[~(vc & ve)] = -1
+            idx = int(np.argmax(scores))
+            best_score = float(scores.flat[idx])
+            if best_score > -1:
+                best_nm = self.mat_names[idx % len(self.mat_names)]
 
         if best_score >= MATERIAL_MATCH_THRESHOLD:
             return True, best_score, best_nm

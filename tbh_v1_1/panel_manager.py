@@ -44,7 +44,7 @@ class PanelManager:
                     self.anchor_hints[panel_name] = pt
                     return True, pt
 
-        band_reg = (0, int(h * 0.08), w, int(h * 0.50))
+        band_reg = (0, 0 if h < 600 else int(h * 0.08), w, int(h * 0.50))
         ok, pt, _ = self.eng.find_tpl(img, primary_key, scale, band_reg, 0.78)
         if ok and pt is not None:
             if all(abs(pt[0] - tx) > min_dist or abs(pt[1] - ty) > min_dist for tx, ty in taken_pts):
@@ -61,6 +61,17 @@ class PanelManager:
         return False, None
 
     def detect_panels(self, img, scale: float = 1.0) -> dict:
+        # A captured frame is read-only and can be inspected many times.
+        if getattr(self,"_frame",None) is img and getattr(self,"_scale",None)==scale:
+            return self._panels.copy()
+        self._panels = self._detect(img,scale)
+        self._frame, self._scale = img,scale
+        return self._panels.copy()
+
+    def _detect(self,img,scale):
+        h = img.shape[0]
+        if h >= 600 and img[int(h*.08):int(h*.50)].max() < 8:
+            return dict.fromkeys(("hero","cube","stash","portal"),(False,None))
         taken = []
         s_ok, s_pt = self._find_panel_anchor(img, "stash", "anchor_storage", "crest_stash", scale, taken)
         if s_ok and s_pt:

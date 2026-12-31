@@ -56,7 +56,7 @@ class InputController:
             finally:
                 if attached:
                     ctypes.windll.user32.AttachThreadInput(cur_tid, fg_tid, False)
-            time.sleep(0.022)
+            time.sleep(0.006)
         except Exception:
             pass
 
@@ -90,6 +90,7 @@ class InputController:
             if not self.is_safe_monitor_point(screen_x, screen_y):
                 return False
 
+            started = time.perf_counter()
             prev_pos = win32api.GetCursorPos()
             self.focus_window(hwnd)
 
@@ -98,13 +99,15 @@ class InputController:
 
             win32api.SetCursorPos((screen_x, screen_y))
             win32api.mouse_event(win32con.MOUSEEVENTF_MOVE, 0, 0, 0, 0)
-            time.sleep(0.018 if fast else 0.024)
+            time.sleep(0.018 if fast else 0.020)
+            if self.stop_event.is_set():
+                return False
             down_flag = win32con.MOUSEEVENTF_RIGHTDOWN if right_button else win32con.MOUSEEVENTF_LEFTDOWN
             up_flag = win32con.MOUSEEVENTF_RIGHTUP if right_button else win32con.MOUSEEVENTF_LEFTUP
             win32api.mouse_event(down_flag, 0, 0, 0, 0)
-            time.sleep(0.024 if fast else 0.030)
+            time.sleep(0.024 if fast else 0.026)
             win32api.mouse_event(up_flag, 0, 0, 0, 0)
-            time.sleep(0.012)
+            time.sleep(0.005)
 
             if park_away:
                 px, py = self.to_screen_from_img(hwnd, img, img.shape[1] // 2, max(20, int(img.shape[0] * 0.27)))
@@ -113,7 +116,10 @@ class InputController:
             elif prev_pos is not None and self.is_safe_monitor_point(prev_pos[0], prev_pos[1]):
                 win32api.SetCursorPos((int(prev_pos[0]), int(prev_pos[1])))
 
-            return self.sleep(post_wait)
+            # Leave time for the next capture and visual verification.
+            budget = .112 if fast else .125
+            settle = min(post_wait, max(.035, budget - (time.perf_counter()-started)))
+            return self.sleep(settle)
         except Exception:
             return False
 
@@ -133,26 +139,36 @@ class InputController:
             sx, sy = self.to_screen_from_img(hwnd, img, lx, ly)
             if not self.is_safe_monitor_point(sx, sy):
                 return False
+            started = time.perf_counter()
             prev_pos = win32api.GetCursorPos()
             self.focus_window(hwnd)
 
             win32api.SetCursorPos((sx, sy))
-            time.sleep(0.015)
+            time.sleep(0.018)
+            if self.stop_event.is_set():
+                return False
             win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-            time.sleep(0.015)
+            time.sleep(0.024)
             win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-            time.sleep(0.035)
+            time.sleep(0.018)
 
             delta = -120 if direction_down else 120
-            for _ in range(max(1, pulses)):
-                if self.stop_event.is_set():
-                    break
-                win32api.mouse_event(win32con.MOUSEEVENTF_WHEEL, 0, 0, delta, 0)
-                time.sleep(0.014)
+            # Group consecutive wheel detents so Windows timer granularity
+            # cannot add one scheduler tick per detent on high-DPI systems.
+            remaining = max(1, pulses)
+            while remaining and not self.stop_event.is_set():
+                count = min(3,remaining)
+                win32api.mouse_event(win32con.MOUSEEVENTF_WHEEL,0,0,delta*count,0)
+                remaining -= count
+                if remaining:
+                    time.sleep(.005)
 
             if prev_pos is not None and self.is_safe_monitor_point(prev_pos[0], prev_pos[1]):
-                time.sleep(0.008)
+                time.sleep(0.003)
                 win32api.SetCursorPos((int(prev_pos[0]), int(prev_pos[1])))
-            return self.sleep(post_wait)
+            # Leave time for the next capture and visual verification.
+            budget = .158
+            settle = min(post_wait, max(.035, budget - (time.perf_counter()-started)))
+            return self.sleep(settle)
         except Exception:
             return False

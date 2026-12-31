@@ -22,6 +22,7 @@ class StashSorter:
 
     def __init__(self, engine):
         self.eng = engine
+        self.has_dlc = None
 
     def inspect_stash_tabs(self, img, stash_pt, scale: float = 1.0):
         sx, sy = stash_pt
@@ -29,6 +30,7 @@ class StashSorter:
         plus_tpl = self.eng.tpl("tab_stash_plus", scale)
         half_box = max(8, self.eng._s(16, scale))
         unlocked = []
+        green_tabs = 0
         active_tab = None
         best_orange_r = -1.0
 
@@ -58,6 +60,7 @@ class StashSorter:
                 / total_px
             )
             if green_r >= 0.12:
+                green_tabs += 1
                 continue
             if orange_r < 0.12:
                 break
@@ -66,10 +69,12 @@ class StashSorter:
             if orange_r > best_orange_r:
                 best_orange_r = orange_r
                 active_tab = tnum
-        return unlocked, active_tab
+        # Only classify a complete row with at least one regular tab.
+        dlc = bool(green_tabs) if unlocked and green_tabs <= 1 else None
+        return unlocked, active_tab, dlc
 
     def select_stash_tab(self, img, stash_pt, target_tab: int, scale: float = 1.0):
-        unlocked, active_tab = self.inspect_stash_tabs(img, stash_pt, scale)
+        unlocked, active_tab, _ = self.inspect_stash_tabs(img, stash_pt, scale)
         tab_dict = dict(unlocked)
         if target_tab not in tab_dict:
             return img, False
@@ -79,7 +84,7 @@ class StashSorter:
         if self.eng.click(img, tx, ty, post_wait=0.16, fast=True, park_away=True):
             nimg = self.eng.capture()
             if nimg is not None:
-                _, active = self.inspect_stash_tabs(nimg, stash_pt, scale)
+                _, active, _ = self.inspect_stash_tabs(nimg, stash_pt, scale)
                 return nimg, active == target_tab
         return img, False
 
@@ -151,14 +156,16 @@ class StashSorter:
             return False
 
         self.eng.chests_since_stash_check = 0
-        if self.eng.cfg.get("stash_routing_mode") == "has_dlc":
-            return self._stash_backpack_legacy(img, scale, allow_craft)
-
         img, p = self.eng.panels.close_cube_if_open(img, scale)
         if p["cube"][0] or not p["stash"][0] or not p["hero"][0]:
             return False
         anchor = p["stash"][1]
-        tabs, _ = self.inspect_stash_tabs(img, anchor, scale)
+        tabs, _, self.has_dlc = self.inspect_stash_tabs(img, anchor, scale)
+        if self.has_dlc is None:
+            self.eng.log("Không nhận diện được hàng tab kho. Đã dừng cất đồ.")
+            return False
+        if self.has_dlc:
+            return self._transfer_bag(img, scale, allow_craft, list(dict(tabs)), dlc=True)
         equip_tabs = self._parse_equip_tabs(list(dict(tabs)), 1)
         if not self.eng.mat_classifier.count():
             self.eng.log("Thiếu mẫu nguyên liệu, dừng phân loại.")
@@ -178,7 +185,7 @@ class StashSorter:
                     return False
                 if not equips:
                     return True
-                return self._transfer_bag(img, scale, allow_craft, equip_tabs, verify=True)
+                return self._transfer_bag(img, scale, allow_craft, equip_tabs, dlc=False)
             if attempt == 3:
                 self.eng.log("Vẫn còn nguyên liệu trong túi, hãy kiểm tra Stash 1.")
                 return False
@@ -200,14 +207,7 @@ class StashSorter:
             img = self.eng.capture()
         return False
 
-    def _stash_backpack_legacy(self, img, scale: float, allow_craft: bool) -> bool:
-        p = self.eng.panels.detect_panels(img, scale)
-        if not p["stash"][0]:
-            return False
-        tabs, _ = self.inspect_stash_tabs(img, p["stash"][1], scale)
-        return self._transfer_bag(img, scale, allow_craft, list(dict(tabs)), verify=False)
-
-    def _transfer_bag(self, img, scale, allow_craft, tabs, verify):
+    def _transfer_bag(self, img, scale, allow_craft, tabs, dlc):
         if not tabs:
             self.eng.log("Không tìm thấy tab kho phù hợp.")
             return False
@@ -225,7 +225,14 @@ class StashSorter:
             p = self.eng.panels.detect_panels(img, scale)
             if not p["stash"][0] or not p["hero"][0]:
                 return False
-            if verify:
+            if p["cube"][0]:
+                return False
+            current, _, detected = self.inspect_stash_tabs(img, p["stash"][1], scale)
+            if detected != dlc or tab not in dict(current):
+                self.has_dlc = None
+                self.eng.log("Tab kho thay đổi, hủy chuyển nhanh.")
+                return False
+            if not dlc:
                 uncertain, mats, _ = self._scan_bag_materials_and_equips(img, p["hero"][1], scale)
                 if uncertain or mats or p["cube"][0] or tab == 1:
                     return False
@@ -265,10 +272,11 @@ class StashSorter:
 
         if p["cube"][0] or not p["stash"][0]:
             return
-        if self.eng.cfg.get("stash_routing_mode") == "has_dlc":
-            self.eng.log("Hãy chọn Không DLC trước khi dọn riêng trang bị.")
+        _, _, self.has_dlc = self.inspect_stash_tabs(img, p["stash"][1], scale)
+        if self.has_dlc is not False:
+            self.eng.log("Chỉ dọn kho 1 khi xác nhận không có Material Stash.")
             return
-        if not self.stash_backpack(img=img, allow_craft=False):
+        if not self.stash_backpack(img=img, allow_craft=False) or self.has_dlc is not False:
             return
         mat_tab = 1
         total_cleaned = 0
@@ -309,7 +317,8 @@ class StashSorter:
                 total_cleaned += 1
 
             self.eng.sleep(0.10)
-            self.stash_backpack(allow_craft=False)
+            if not self.stash_backpack(allow_craft=False) or self.has_dlc is not False:
+                return
 
         img = self.eng.capture()
         if img is not None:

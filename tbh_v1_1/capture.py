@@ -12,9 +12,10 @@ import win32process
 import win32ui
 
 from .constants import CAPTUREBLT
+from .frame_buffer import grab
 
 try:
-    cv2.setNumThreads(2)
+    cv2.setNumThreads(1)
 except Exception:
     pass
 
@@ -165,48 +166,27 @@ def capture_rect_1x(
             cr, cb = min(src_r, mr), min(src_b, mb)
             cw, ch = cr - cl, cb - ct
             if cw > 8 and ch > 8:
-                desk_dc = win32gui.GetDC(0)
-                mfc_dc = win32ui.CreateDCFromHandle(desk_dc)
-                save_dc = mfc_dc.CreateCompatibleDC()
-                bitmap = win32ui.CreateBitmap()
-                try:
-                    bitmap.CreateCompatibleBitmap(mfc_dc, cw, ch)
-                    save_dc.SelectObject(bitmap)
-                    save_dc.BitBlt((0, 0), (cw, ch), mfc_dc, (cl, ct), win32con.SRCCOPY)
-                    bmpstr = bitmap.GetBitmapBits(True)
-                    raw_arr = np.frombuffer(bmpstr, dtype=np.uint8).reshape((ch, cw, 4))[:, :, :3]
-                    if int(np.max(raw_arr)) >= 8:
-                        tw = max(4, int(round(cw / sc)))
-                        th = max(4, int(round(ch / sc)))
-                        if abs(sc - 1.0) > 0.03 and (tw != cw or th != ch):
-                            interp = cv2.INTER_AREA if sc > 1.0 else cv2.INTER_CUBIC
-                            arr = cv2.resize(raw_arr, (tw, th), interpolation=interp)
-                        else:
-                            arr = raw_arr.copy()
-                        if tw == out_w and th == out_h:
-                            return arr
-                        full = np.zeros((out_h, out_w, 3), dtype=np.uint8)
-                        ox = max(0, int(round((cl - src_l) / sc)))
-                        oy = max(0, int(round((ct - src_t) / sc)))
-                        eh = min(th, out_h - oy)
-                        ew = min(tw, out_w - ox)
-                        if eh > 0 and ew > 0:
-                            full[oy : oy + eh, ox : ox + ew] = arr[:eh, :ew]
-                        return full
-                finally:
-                    try:
-                        win32gui.DeleteObject(bitmap.GetHandle())
-                    except Exception:
-                        pass
-                    try:
-                        save_dc.DeleteDC()
-                        mfc_dc.DeleteDC()
-                        win32gui.ReleaseDC(0, desk_dc)
-                    except Exception:
-                        pass
+                tw = max(4, int(round(cw / sc)))
+                th = max(4, int(round(ch / sc)))
+                arr = grab(None, cl, ct, cw, ch, tw, th)
+                if arr is not None and arr.max() >= 8:
+                    if (tw,th) == (out_w,out_h):
+                        return arr
+                    full = np.zeros((out_h,out_w,3),np.uint8)
+                    ox,oy = round((cl-src_l)/sc),round((ct-src_t)/sc)
+                    eh,ew = min(th,out_h-oy),min(tw,out_w-ox)
+                    if eh > 0 and ew > 0:
+                        full[oy:oy+eh,ox:ox+ew] = arr[:eh,:ew]
+                    return full
         except Exception:
             pass
 
+    try:
+        norm = grab(hwnd,wl,wt,ww,wh,out_full_w,out_full_h)
+        if norm is not None and norm.max() >= 8:
+            return norm if sub_rect_1x is None else norm[ry1:ry2,rx1:rx2].copy()
+    except OSError:
+        pass
     raw = capture_via_printwindow(hwnd, ww, wh)
     if raw is None or int(np.max(raw)) < 8:
         raw = capture_via_desktop_bitblt(wl, wt, ww, wh)

@@ -33,7 +33,8 @@ def release(info):
     tag = info["tag_name"]
     if info["prerelease"] or info["draft"] or not tag.startswith("v"):
         return None
-    if version(tag[1:]) <= version(APP_VERSION):
+    # This legacy release predates the version reset to v1.1.0.
+    if tag == "v1.2.0" or version(tag[1:]) <= version(APP_VERSION):
         return None
     url = f"{SITE}/releases/download/{tag}/{NAME}"
     for item in info["assets"]:
@@ -135,7 +136,7 @@ class Updates:
             self.asset = asset
             if asset:
                 self.button.configure(text=f"Cập nhật {asset[0]}")
-                self.app.root.title(f"TBH Auto v{APP_VERSION} • Có {asset[0]} trong Nhật ký")
+                self.app.root.title(f"TBH Auto v{APP_VERSION} • Có {asset[0]} trong Cài đặt")
             elif manual:
                 messagebox.showinfo("Cập nhật","Bạn đang dùng bản mới nhất.")
         self.worker(fetch,show,manual)

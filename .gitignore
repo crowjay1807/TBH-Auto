@@ -16,3 +16,5 @@
 !/tools/
 !/tools/*.py
 !/tools/*.ps1
+
+!templates/tbh.ico

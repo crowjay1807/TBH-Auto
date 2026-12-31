@@ -12,10 +12,6 @@ DEFAULT_CONFIG = {
     "auto_claim_blue": True,
     "auto_claim_brown": True,
     "auto_stash_enabled": True,
-    "stash_routing_mode": "force_non_dlc",
-    "farm_profile": "Mặc định",
-    "manual_map": "",
-    "measure_rounds": True,
     "material_stash_tab": 1,
     "equip_stash_tabs": "2,3,4,5",
     "hidden_ui_stash_chest_threshold": 14,
@@ -24,16 +20,6 @@ DEFAULT_CONFIG = {
     "auto_craft_equip": True,
     "auto_craft_materials": False,
     "auto_hide_game_ui": True,
-    "map_farming_enabled": False,
-    "map_advance_mode": "clear_or_blue",
-    "map_no_blue_clear_limit": 2,
-    "map_timer_sec": 180,
-    "map_loop_sequence": True,
-    "map_repeat_on_blue": False,
-    "map_sequence": [
-        {"difficulty": "normal", "level": "1-1"},
-        {"difficulty": "normal", "level": "1-2"},
-    ],
     "ui_scale_mode": "auto",
     "auto_minimize_on_start": False,
     "always_on_top": False,
@@ -62,7 +48,6 @@ def resource_path(rel_path: str) -> Path:
 
 def load_config() -> dict:
     cfg = dict(DEFAULT_CONFIG)
-    cfg["map_sequence"] = [dict(x) for x in DEFAULT_CONFIG["map_sequence"]]
     p = user_config()
     if not p.is_file():
         p = app_dir() / CONFIG_FILE_NAME
@@ -71,8 +56,7 @@ def load_config() -> dict:
             data = json.loads(p.read_text(encoding="utf-8"))
             if isinstance(data, dict):
                 cfg.update(data)
-                if data.get("stash_routing_mode") != "has_dlc":
-                    cfg["stash_routing_mode"] = "force_non_dlc"
+                cfg.pop("stash_routing_mode", None)
                 cfg.pop("smart_material_routing", None)
         except Exception:
             pass

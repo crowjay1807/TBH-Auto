@@ -1,5 +1,10 @@
 """TBH Auto — Windows launcher."""
+import os
 import sys
+
+# Small per-slot matrix products are slower with a large BLAS pool.
+os.environ['OPENBLAS_NUM_THREADS'] = '1'
+os.environ['MKL_NUM_THREADS'] = '1'
 import tkinter as tk
 from tbh_v1_1.updates import activate
 

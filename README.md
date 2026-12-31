@@ -2,6 +2,11 @@
 
 Tiện ích cộng đồng miễn phí cho **Taskbar Hero trên Windows x64**, ưu tiên giao diện game tiếng Việt. Ứng dụng đọc ảnh cửa sổ và điều khiển chuột. Hãy kiểm tra quy định của game trước khi dùng. Đây là dự án độc lập, không liên kết với nhà phát hành game.
 
+
+Màn hình chính gồm mở rương, tổng hợp, kho nguyên liệu và thống kê phiên. Mở **Cài đặt** để đổi phím tắt, tỷ lệ hoặc kiểm tra cập nhật. Bản này không tự chuyển map hoặc mở STATUS. Dữ liệu đo cũ vẫn nằm trên máy.
+
+Nhấn **Ẩn vào khay** hoặc thu nhỏ cửa sổ để giữ Auto chạy nền. Nhấp biểu tượng rương trong khay hệ thống để mở lại. Nhấp chuột phải để mở menu hoặc thoát. Nút X thoát ứng dụng.
+
 ## Cài đặt
 
 1. Tải [TBH_Auto.exe từ GitHub Releases](https://github.com/crowjay1807/TBH-Auto/releases/latest). Đặt tệp vào một thư mục có quyền ghi và giữ nguyên tên. Không cần cài Python. Bản EXE chưa ký mã.
@@ -10,25 +15,15 @@ Tiện ích cộng đồng miễn phí cho **Taskbar Hero trên Windows x64**, �
 
 ## Kho và tổng hợp
 
-- **Không DLC** là mặc định. Dành Stash 1 cho nguyên liệu và từ Stash 2 cho trang bị. Bot đóng CUBE và quét lại túi trước khi chuyển đồ hàng loạt.
-- **Có DLC** dùng chuyển nhanh. Người chơi tự chọn chế độ. Chỉ học mẫu nguyên liệu từ kho chứa toàn nguyên liệu.
+- Auto nhận diện Material Stash khi cất đồ. Cài đặt DLC cũ không còn tác dụng. Khi chưa xác định được hàng tab kho, Auto bỏ qua lần chuyển đó.
+- Có DLC, Auto dùng chuyển nhanh của game. Không DLC, hãy dành kho 1 cho nguyên liệu và các kho từ 2 trở đi cho trang bị. Chỉ học mẫu từ kho chứa toàn nguyên liệu.
 - Tự động ghép trang bị tối đa 10 lượt mỗi đợt. Ghép nguyên liệu mặc định tắt.
-
-## Đo hiệu suất
-
-Trong **Dữ liệu**, đặt tên hồ sơ riêng cho từng tài khoản hoặc bộ rune và bấm **Áp dụng** khi Auto đang dừng. Nếu tự chọn màn trong game, chọn đúng map và độ khó trong tab này. Khi đổi map thủ công, dừng và chọn lại trước khi đo.
-
-Auto mở STATUS lúc bắt đầu, mỗi 300 giây và khi nhận ra thông báo hoàn thành màn tiếng Việt, sau đó đóng bảng. Mini hiển thị mốc gần nhất. Vàng tính theo chênh lệch số dư, gồm cả chi tiêu. EXP hỗ trợ tăng một cấp giữa hai mốc. OCR có thể đọc nhầm hoặc bỏ lỡ thông báo. Khi bắt đầu giữa vòng, lần hoàn thành đầu tiên chỉ đặt mốc.
-
-Bấm tiêu đề cột để xếp hạng theo EXP/phút hoặc vàng/phút. Trung bình bằng tổng giá trị hợp lệ chia cho tổng số phút tương ứng. CSV và bảng xếp hạng chỉ tính vòng hoàn chỉnh đã gán map. Dữ liệu SQLite và thiết lập nằm trong `%LOCALAPPDATA%\TBH_Auto`. Mẫu tự học nằm trong `learned_materials` và `learned_levels` cạnh EXE. Không tải dữ liệu người chơi lên GitHub.
-
-## Chuyển màn
-
-Bản cộng đồng kèm nhãn **1-1 và 1-2** từ ảnh PORTAL tiếng Việt. Đo thủ công dùng được cả 30 màn. Muốn tự chuyển tới màn khác, dùng **Treo Map → Từ màn → Học màn**, chọn ảnh PNG toàn cửa sổ game có PORTAL, sau đó nhấp giữa nhãn màn trên ảnh. Dùng ảnh có nhãn rõ và không bị khóa. Màn thiếu mẫu sẽ bị bỏ qua. Tính năng chuyển màn đang thử nghiệm.
 
 ## Cập nhật
 
-Bản EXE kiểm tra bản ổn định trên GitHub sau khi mở. Trong **Khung Auto & Nhật Ký**, dừng Auto và bấm **Kiểm tra cập nhật** hoặc nút hiện phiên bản mới. Sau khi xác nhận, ứng dụng tải toàn bộ EXE, so kích thước và SHA-256 với thông tin GitHub, giữ `TBH_Auto.exe.bak` và chạy kiểm thử khởi động. Nếu kiểm thử lỗi, ứng dụng thử khôi phục bản trước. Khi cần, thoát ứng dụng và đổi tên bản dự phòng về `TBH_Auto.exe`. Giữ lại thư mục mẫu tự học. Mất mạng vẫn dùng được bản đã cài.
+Bản v1.1.0 được phát hành sau v1.2.0. Nếu đang dùng v1.2.0 hoặc bản thử v1.2.x, hãy thoát Auto và tải v1.1.0 thủ công từ [GitHub Releases](https://github.com/crowjay1807/TBH-Auto/releases/latest).
+
+Bản EXE kiểm tra bản ổn định trên GitHub sau khi mở. Trong **Cài đặt**, dừng Auto và bấm **Kiểm tra cập nhật** hoặc nút hiện phiên bản mới. Sau khi xác nhận, ứng dụng tải toàn bộ EXE, so kích thước và SHA-256 với thông tin GitHub, giữ `TBH_Auto.exe.bak` và chạy kiểm thử khởi động. Nếu kiểm thử lỗi, ứng dụng thử khôi phục bản trước. Khi cần, thoát ứng dụng và đổi tên bản dự phòng về `TBH_Auto.exe`. Giữ lại thư mục mẫu tự học. Mất mạng vẫn dùng được bản đã cài.
 
 ## Phát triển
 
