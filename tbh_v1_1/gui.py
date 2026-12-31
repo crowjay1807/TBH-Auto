@@ -47,10 +47,9 @@ def draw_symbol(c, index, color):
 
 
 class TBHAutoAppV11:
-    BASE_FULL_W = 816
-    BASE_FULL_H = 638
-    BASE_MINI_W = 650
-    BASE_MINI_H = 174
+    BASE_FULL_W = 674
+    BASE_FULL_H = 500
+    BASE_MINI_W = 482
 
     def __init__(self, root: tk.Tk):
         self.root = root
@@ -177,6 +176,20 @@ class TBHAutoAppV11:
         self.root.configure(bg=BG)
         self.settings_open = False
 
+        def rounded(widget, radius=10):
+            # Clip the native child, so hover, pressed and disabled states match.
+            def clip(event):
+                w, h = event.width, event.height
+                if min(w, h) < 3:
+                    return
+                d = min(w, h, round(2 * radius * self.applied_scale))
+                region = win32gui.CreateRoundRectRgn(0, 0, w+1, h+1, d, d)
+                try:
+                    win32gui.SetWindowRgn(widget.winfo_id(), region, True)
+                except win32gui.error:
+                    win32gui.DeleteObject(region)
+            widget.bind("<Configure>", clip, add="+")
+
         def line(parent, pad=0):
             row = tk.Frame(parent, bg=parent["bg"])
             row.pack(fill="x", pady=pad)
@@ -189,12 +202,13 @@ class TBHAutoAppV11:
         def action(parent, text, command, side="right", gap=0):
             b = tk.Button(parent, text=text, command=command, bg=SOFT, fg=TEXT,
                           font=self.f_bold, activebackground="#354561", activeforeground="white",
-                          cursor="hand2", relief="flat", bd=0, padx=13, pady=7, highlightthickness=0)
+                          cursor="hand2", relief="flat", bd=0, padx=10, pady=4, highlightthickness=0)
+            rounded(b, 7)
             b.pack(side=side, padx=(gap,0))
             return b
 
         def switch(parent, text, var):
-            row = line(parent, 4)
+            row = line(parent, 2)
             caption = title(row, text)
             caption.pack(side="left")
             ctl = tk.Canvas(row, width=38, height=21, bg=CARD, bd=0, highlightthickness=0,
@@ -221,17 +235,18 @@ class TBHAutoAppV11:
             paint()
 
         def entry(parent, label, var, width):
-            row = line(parent, 4)
+            row = line(parent, 2)
             title(row,label,MUTED).pack(side="left")
             box = tk.Entry(row, textvariable=var, width=width, bg=BG, fg=TEXT, bd=0,
                            insertbackground=MINT, justify="center", font=self.f_bold,
                            highlightthickness=1, highlightbackground=SOFT, highlightcolor=MINT)
-            box.pack(side="right",ipady=4)
+            rounded(box, 5)
+            box.pack(side="right",ipady=2)
             box.bind("<FocusOut>",lambda e:self._sync_cfg_from_vars())
             box.bind("<Return>",lambda e:self.root.focus_set())
 
         def select(parent, label, var, options, callback=None):
-            row = line(parent, 5)
+            row = line(parent, 3)
             title(row,label,MUTED).pack(side="left")
             box = ttk.Combobox(row,textvariable=var,values=options,width=17,
                                state="readonly",font=self.f_body)
@@ -240,30 +255,31 @@ class TBHAutoAppV11:
                 box.bind("<<ComboboxSelected>>",callback)
 
         def section(parent, label, tint):
-            row = line(parent,(0,7))
+            row = line(parent,(0,4))
             tk.Frame(row,width=4,bg=tint).pack(side="left",fill="y",padx=(0,10))
             title(row,label,TEXT,self.f_section).pack(side="left")
             return row
 
         def rule(parent):
-            tk.Frame(parent,height=1,bg=SOFT).pack(fill="x",pady=12)
+            tk.Frame(parent,height=1,bg=SOFT).pack(fill="x",pady=8)
 
-        self.head = tk.Frame(self.root,bg=BG,padx=20,pady=12)
+        self.head = tk.Frame(self.root,bg=BG,padx=12,pady=5)
         self.head.pack(fill="x")
         tk.Label(self.head,image=self.logo,bg=BG,bd=0).pack(side="left",padx=(0,10))
         title(self.head,"TBH Auto",TEXT,self.f_title).pack(side="left")
         action(self.head,"Ẩn vào khay",self.hide_to_tray,gap=7)
         self.btn_mini_mode = action(self.head,"Thu gọn",self.toggle_mini_mode,gap=7)
         self.settings_btn = action(self.head,"Cài đặt",self.toggle_settings)
-        self.footer = tk.Frame(self.root,bg=BG,padx=20,pady=9)
+        self.footer = tk.Frame(self.root,bg=BG,padx=12,pady=4)
         self.footer.pack(side="bottom",fill="x")
         title(self.footer,f"{APP_VERSION}   |   Cập nhật {UPDATED_ON}",MUTED,self.f_small).pack(side="right")
         self.last_note = title(self.footer,"Sẵn sàng",MUTED,self.f_small)
         self.last_note.pack(side="left",fill="x",expand=True,padx=(0,14))
-        self.banner = tk.Frame(self.root,bg="#143339",padx=16,pady=11)
-        self.banner.pack(fill="x",padx=20)
+        self.banner = tk.Frame(self.root,bg="#143339",padx=10,pady=6)
+        rounded(self.banner)
+        self.banner.pack(fill="x",padx=12)
         self.btn_toggle = action(self.banner,"",self.toggle_auto,gap=10)
-        self.btn_toggle.configure(padx=20,pady=10,font=self.f_status)
+        self.btn_toggle.configure(padx=12,pady=5,font=self.f_status)
         self.stash_now = action(self.banner,"Cất kho",self.on_click_stash_now,gap=7)
         self.craft_now = action(self.banner,"Ghép ngay",self.on_click_craft_now)
         self.lbl_status = title(self.banner,"",MINT,self.f_status)
@@ -272,14 +288,15 @@ class TBHAutoAppV11:
         self.lbl_timer.pack(anchor="w",pady=(3,0))
 
         self.body_frame = tk.Frame(self.root,bg=BG)
-        self.body_frame.pack(fill="both",expand=True,padx=20,pady=(14,0))
+        self.body_frame.pack(fill="both",expand=True,padx=12,pady=(8,0))
         stats = line(self.body_frame)
         self.metrics = []
         for i,(name,tint) in enumerate([("Rương xanh","#64caff"),("Rương thường","#ffc26c"),
                                         ("Lần cất kho","#b49aff"),("Lần tổng hợp",MINT)]):
             stats.columnconfigure(i,weight=1,uniform="stats")
-            tile = tk.Frame(stats,bg=CARD,padx=13,pady=10)
-            tile.grid(row=0,column=i,sticky="nsew",padx=(0 if not i else 6,0 if i==3 else 6))
+            tile = tk.Frame(stats,bg=CARD,padx=10,pady=6)
+            rounded(tile)
+            tile.grid(row=0,column=i,sticky="nsew",padx=(0 if not i else 4,0 if i==3 else 4))
             icon = tk.Canvas(tile,width=34,height=34,bg=CARD,highlightthickness=0)
             icon.pack(side="right")
             draw_symbol(icon,i,tint)
@@ -289,13 +306,15 @@ class TBHAutoAppV11:
             self.metrics.append(number)
 
         panels = tk.Frame(self.body_frame,bg=BG)
-        panels.pack(fill="both",expand=True,pady=(14,0))
+        panels.pack(fill="both",expand=True,pady=(8,0))
         panels.columnconfigure((0,1),weight=1,uniform="half")
         panels.rowconfigure(0,weight=1)
-        left = tk.Frame(panels,bg=CARD,padx=18,pady=15)
-        right = tk.Frame(panels,bg=CARD,padx=18,pady=15)
-        left.grid(row=0,column=0,sticky="nsew",padx=(0,7))
-        right.grid(row=0,column=1,sticky="nsew",padx=(7,0))
+        left = tk.Frame(panels,bg=CARD,padx=12,pady=10)
+        right = tk.Frame(panels,bg=CARD,padx=12,pady=10)
+        rounded(left)
+        rounded(right)
+        left.grid(row=0,column=0,sticky="nsew",padx=(0,4))
+        right.grid(row=0,column=1,sticky="nsew",padx=(4,0))
         section(left,"Mở rương","#64caff")
         switch(left,"Tự mở rương xanh trước",self.v_blue)
         switch(left,"Mở rương gỗ và rương thường",self.v_brown)
@@ -310,7 +329,7 @@ class TBHAutoAppV11:
 
         section(right,"Kho vật phẩm","#b49aff")
         switch(right,"Tự cất khi đầy túi hoặc đủ rương",self.v_stash)
-        info = line(right, 5)
+        info = line(right, 3)
         title(info,"Material Stash",MUTED).pack(side="left")
         self.dlc_status = title(info,"",MINT,self.f_small)
         self.dlc_status.pack(side="right")
@@ -326,6 +345,7 @@ class TBHAutoAppV11:
         action(buttons,"Dọn vũ khí kho 1",self.on_click_clean_stash1,"left",7)
 
         self.settings = tk.Frame(self.root,bg=CARD,padx=24,pady=20)
+        rounded(self.settings)
         section(self.settings,"Cài đặt ứng dụng",MINT)
         select(self.settings,"Phím chạy và dừng",self.v_hotkey,list(HOTKEY_VK_MAP),self._on_hotkey_changed)
         select(self.settings,"Tỷ lệ hiển thị",self.v_scale_mode,
@@ -352,7 +372,7 @@ class TBHAutoAppV11:
         self.settings.pack_forget()
         if not self.is_mini_mode:
             page = self.settings if self.settings_open else self.body_frame
-            page.pack(fill="both",expand=True,padx=20,pady=(14,0))
+            page.pack(fill="both",expand=True,padx=12,pady=(8,0))
 
     def _apply_ttk_theme(self, sc):
         self.style.configure("TCombobox",background=SOFT,arrowcolor=TEXT,
@@ -423,12 +443,12 @@ class TBHAutoAppV11:
         def px(pt_base: float) -> int:
             return -max(9, int(round(pt_base * 1.333 * target_sc)))
 
-        self.f_title.configure(size=px(16))
-        self.f_status.configure(size=px(11))
-        self.f_section.configure(size=px(12))
-        self.f_body.configure(size=px(10))
-        self.f_bold.configure(size=px(9.5))
-        self.f_small.configure(size=px(9))
+        self.f_title.configure(size=px(13.5))
+        self.f_status.configure(size=px(10))
+        self.f_section.configure(size=px(10.5))
+        self.f_body.configure(size=px(9.5))
+        self.f_bold.configure(size=px(9))
+        self.f_small.configure(size=px(8.5))
         self._apply_ttk_theme(target_sc)
 
         self.lbl_dpi_info.configure(
@@ -438,14 +458,19 @@ class TBHAutoAppV11:
 
     def _apply_window_geometry(self, wl: int, wt: int, ww: int, wh: int):
         sc = self.applied_scale
+        # Fixed pixel padding and the logo do not scale like font metrics.
+        # Measure the actual rows, including the footer, after changing DPI.
+        self.root.update_idletasks()
+        rows = (self.head, self.banner, self.footer)
+        target_h = sum(row.winfo_reqheight() for row in rows)
         if self.is_mini_mode:
-            target_w = min(ww - 20, max(600, int(round(self.BASE_MINI_W * sc))))
-            target_h = min(wh - 20, max(165, int(round(self.BASE_MINI_H * sc))))
-            self.root.minsize(target_w, target_h)
+            target_w = max(432, round(self.BASE_MINI_W * sc), self.head.winfo_reqwidth()+10)
         else:
-            target_w = min(ww - 24, max(710, int(round(self.BASE_FULL_W * sc))))
-            target_h = min(wh - 32, max(592, int(round(self.BASE_FULL_H * sc))))
-            self.root.minsize(target_w, target_h)
+            target_w = max(600, round(self.BASE_FULL_W * sc), self.body_frame.winfo_reqwidth()+24)
+            target_h += self.body_frame.winfo_reqheight()+8
+        target_w = min(ww-24, target_w)
+        target_h = min(wh-40, target_h)
+        self.root.minsize(target_w, target_h)
 
         cur_x = self.root.winfo_x()
         cur_y = self.root.winfo_y()
@@ -485,8 +510,10 @@ class TBHAutoAppV11:
 
     def toggle_mini_mode(self):
         self.is_mini_mode = not self.is_mini_mode
+        self.settings_btn.configure(text="Cài đặt" if self.is_mini_mode or not self.settings_open else "Quay lại")
         self.btn_mini_mode.configure(text="Mở rộng" if self.is_mini_mode else "Thu gọn")
         self._show_page()
+        self._refresh_status_labels()
         _, _, (wl, wt, ww, wh) = self._query_window_monitor_metrics()
         self._apply_window_geometry(wl, wt, ww, wh)
 
@@ -544,6 +571,11 @@ class TBHAutoAppV11:
             timer = f"Tổng hợp sau {e.get_countdown_seconds()} giây" if active else f"Chu kỳ tổng hợp · {e.get_craft_interval()} giây"
         else:
             timer = "Đã tắt tổng hợp định kỳ"
+        if self.is_mini_mode and not e.is_busy_action:
+            if self.cfg.get("auto_craft_periodic", True):
+                timer = f"Ghép sau {e.get_countdown_seconds()}s" if active else f"Chu kỳ {e.get_craft_interval()}s"
+            else:
+                timer = "Tắt ghép định kỳ"
         self.lbl_timer.configure(text=timer)
         for widget, value in zip(self.metrics,(e.boxes_blue_count,e.boxes_brown_count,e.stash_runs_count,
                                                 e.craft_merges_equip+e.craft_merges_mat)):

@@ -2,6 +2,8 @@
 
 ## v1.1.0
 
+- Bo góc thẻ và nút, thu nhỏ giao diện chính. Chế độ Mini tự khớp chiều cao nội dung theo DPI.
+
 - Tự nhận diện Material Stash khi cất đồ, bỏ ô chọn DLC. Kiểm tra lại hàng tab trước khi chuyển nhanh.
 - Bảng điều khiển mới có thống kê phiên, cửa sổ thu gọn và biểu tượng khay hệ thống.
 - Gỡ treo map theo tuyến và đo EXP, vàng khỏi bản này. Giữ dữ liệu lịch sử trên máy.
